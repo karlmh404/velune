@@ -155,6 +155,66 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    if let Some(home) = std::env::var_os("HOME") {
+        let folder = std::path::PathBuf::from(home).join("Music");
+        app.set_music_folder(folder.to_string_lossy().as_ref().into());
+    }
+
+    {
+        let ui = app.as_weak();
+
+        app.on_scan_folder(move |folder| {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+
+            if app.get_scanning() {
+                return;
+            }
+
+            let folder = folder.trim().to_owned();
+
+            if folder.is_empty() {
+                app.set_library_status("Choose a folder".into());
+                return;
+            }
+
+            app.set_scanning(true);
+            app.set_library_status("Scanning...".into());
+
+            let ui = app.as_weak();
+
+            std::thread::spawn(move || {
+                let result = velune::library::scan(std::path::Path::new(&folder));
+
+                let _ = ui.upgrade_in_event_loop(move |app| {
+                    app.set_scanning(false);
+
+                    match result {
+                        Ok(songs) => {
+                            let count = songs.len();
+
+                            let tracks: Vec<LibraryTrack> = songs
+                                .into_iter()
+                                .map(|song| LibraryTrack {
+                                    title: song.title.into(),
+                                    path: song.path.to_string_lossy().as_ref().into(),
+                                })
+                                .collect();
+
+                            app.set_tracks(slint::ModelRc::new(slint::VecModel::from(tracks)));
+
+                            app.set_library_status(format!("{count} tracks").into());
+                        }
+                        Err(error) => {
+                            app.set_library_status(error.to_string().into());
+                        }
+                    }
+                });
+            });
+        });
+    }
+
     if let Some(path) = std::env::args().nth(1) {
         app.set_file_path(path.clone().into());
         app.invoke_open_file(path.into());

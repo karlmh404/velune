@@ -1,4 +1,9 @@
-import { Button, LineEdit, Slider } from "std-widgets.slint";
+import { Button, LineEdit, Slider, ListView } from "std-widgets.slint";
+
+export struct LibraryTrack {
+    title: string,
+    path: string,
+}
 
 export component MainWindow inherits Window {
     title: "Velune";
@@ -22,6 +27,12 @@ export component MainWindow inherits Window {
     property <color> separator: dark-mode ? #353941 : #dfe3e8;
     property <color> accent: dark-mode ? #aac3df : #58799d;
 
+    in-out property <string> music-folder: "";
+    in-out property <[LibraryTrack]> tracks;
+    in-out property <string> library-status: "";
+    in-out property <bool> scanning: false;
+
+    callback scan-folder(string);
     callback open-file(string);
     callback toggle-playback();
     callback stop-playback();
@@ -152,39 +163,92 @@ export component MainWindow inherits Window {
                     }
                 }
 
+                HorizontalLayout {
+                    height: 38px;
+                    spacing: 8px;
+
+                    LineEdit {
+                        text <=> root.music-folder;
+                        placeholder-text: "Music folder";
+                        horizontal-stretch: 1;
+                    }
+
+                    Button {
+                        text: root.scanning ? "Scanning..." : "Scan folder";
+                        enabled: !root.scanning;
+                        clicked => {
+                            root.scan-folder(root.music-folder);
+                        }
+                    }
+                }
+
+                Text {
+                    text: root.library-status;
+                    color: root.secondary;
+                    font-size: 12px;
+                }
+
                 Rectangle {
                     vertical-stretch: 1;
                     background: root.surface;
                     border-color: root.separator;
                     border-width: 1px;
-                    border-radius: 8px;
+                    border-radius: 6px;
+                    clip: true;
 
-                    VerticalLayout {
-                        alignment: center;
-                        spacing: 12px;
+                    if root.tracks.length == 0: Text {
+                        text: "No tracks in your library";
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        color: root.secondary;
+                        font-size: 14px;
+                    }
 
-                        Text {
-                            text: "♫";
-                            font-size: 48px;
-                            color: root.accent;
-                            horizontal-alignment: center;
-                        }
+                    ListView {
+                        for track in root.tracks: Rectangle {
+                            height: 48px;
+                            background: hit.has-hover
+                                ? (root.dark-mode ? #303740 : #e9eef4)
+                                : root.surface;
 
-                        Text {
-                            text: root.track-title;
-                            font-size: 20px;
-                            font-weight: 600;
-                            color: root.foreground;
-                            horizontal-alignment: center;
-                        }
+                            Text {
+                                x: 14px;
+                                width: parent.width - 55px;
+                                text: track.title;
+                                color: root.foreground;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                font-size: 14px;
+                            }
 
-                        Text {
-                            text: root.status;
-                            font-size: 13px;
-                            color: root.secondary;
-                            horizontal-alignment: center;
+                            Text {
+                                x: parent.width - 34px;
+                                text: "▶";
+                                color: root.secondary;
+                                vertical-alignment: center;
+                            }
+
+                            Rectangle {
+                                y: parent.height - 1px;
+                                height: 1px;
+                                background: root.separator;
+                            }
+
+                            hit := TouchArea {
+                                clicked => {
+                                    root.file-path = track.path;
+                                    root.open-file(track.path);
+                                }
+                            }
                         }
                     }
+                }
+
+                Text {
+                    text: root.track-title + " · " + root.status;
+                    color: root.foreground;
+                    font-size: 13px;
+                    overflow: elide;
                 }
             }
         }
