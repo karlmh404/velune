@@ -24,7 +24,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let start = Instant::now();
 
-    player.play_url("https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3")?;
+    let url = std::env::args().nth(1).unwrap_or_else(|| {
+        "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3".into()
+    });
+
+    player.play_url(&url)?;
 
     println!("Initialized in {:?}", start.elapsed());
     println!("Duration: {:?}", player.duration());
@@ -35,8 +39,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Position: {:?}", player.position());
     memory();
 
-    println!("\nSeeking to 60 seconds");
-    player.seek(Duration::from_secs(60))?;
+    println!("\nSeeking to 8 seconds");
+    player.seek(Duration::from_secs(8))?;
 
     std::thread::sleep(Duration::from_secs(5));
 

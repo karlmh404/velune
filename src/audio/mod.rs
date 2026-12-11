@@ -46,7 +46,6 @@ impl Player {
             .with_data(stream)
             .with_byte_len(length)
             .with_seekable(true)
-            .with_hint("mp3")
             .build()?;
 
         self.duration.set(source.total_duration());
