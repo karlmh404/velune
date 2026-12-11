@@ -1,6 +1,202 @@
+use slint::{ComponentHandle, Timer, TimerMode};
+use std::cell::RefCell;
+use std::path::Path;
+use std::rc::Rc;
+use std::time::Duration;
+use velune::audio::Player;
+
 slint::include_modules!();
+
+fn format_time(position: Duration) -> String {
+    let seconds = position.as_secs();
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
 
 fn main() -> Result<(), slint::PlatformError> {
     let app = MainWindow::new()?;
+    let player = Rc::new(RefCell::new(None::<Player>));
+    let timer = Rc::new(Timer::default());
+
+    {
+        let player = player.clone();
+        let timer = timer.clone();
+        let ui = app.as_weak();
+
+        app.on_open_file(move |path| {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+
+            let path = path.trim();
+
+            if !Path::new(path).is_file() {
+                app.set_status("File not found".into());
+                return;
+            }
+
+            let result = (|| {
+                let next = Player::new()?;
+                next.volume(app.get_volume() / 100.0);
+                next.play(path)?;
+                Ok::<Player, Box<dyn std::error::Error>>(next)
+            })();
+
+            match result {
+                Ok(next) => {
+                    *player.borrow_mut() = Some(next);
+
+                    let title = Path::new(path)
+                        .file_stem()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or("Unknown track");
+
+                    app.set_track_title(title.into());
+                    app.set_elapsed("0:00".into());
+                    app.set_status("Playing".into());
+                    app.set_has_track(true);
+                    app.set_playing(true);
+
+                    start_timer(&timer, &player, &app);
+                }
+                Err(error) => {
+                    app.set_status(error.to_string().into());
+                }
+            }
+        });
+    }
+
+    {
+        let player = player.clone();
+        let timer = timer.clone();
+        let ui = app.as_weak();
+
+        app.on_toggle_playback(move || {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+
+            let state = player.borrow();
+
+            if let Some(current) = state.as_ref() {
+                if current.is_paused() {
+                    current.resume();
+                    app.set_playing(true);
+                    app.set_status("Playing".into());
+                    start_timer(&timer, &player, &app);
+                } else {
+                    current.pause();
+                    timer.stop();
+                    app.set_playing(false);
+                    app.set_status("Paused".into());
+                }
+            }
+        });
+    }
+
+    {
+        let player = player.clone();
+        let timer = timer.clone();
+        let ui = app.as_weak();
+
+        app.on_stop_playback(move || {
+            timer.stop();
+
+            if let Some(current) = player.borrow_mut().take() {
+                current.stop();
+            }
+
+            if let Some(app) = ui.upgrade() {
+                app.set_playing(false);
+                app.set_has_track(false);
+                app.set_elapsed("0:00".into());
+                app.set_status("Stopped".into());
+            }
+        });
+    }
+
+    {
+        let player = player.clone();
+
+        app.on_volume_changed(move |volume| {
+            if let Some(current) = player.borrow().as_ref() {
+                current.volume(volume / 100.0);
+            }
+        });
+    }
+
+    {
+        let player = player.clone();
+        let ui = app.as_weak();
+
+        app.on_seek_by(move |seconds| {
+            let state = player.borrow();
+
+            if let Some(current) = state.as_ref() {
+                let position = current.position();
+                let offset = Duration::from_secs(seconds.unsigned_abs() as u64);
+
+                let target = if seconds < 0 {
+                    position.saturating_sub(offset)
+                } else {
+                    position.saturating_add(offset)
+                };
+
+                if let Some(app) = ui.upgrade() {
+                    match current.seek(target) {
+                        Ok(()) => {
+                            app.set_elapsed(format_time(target).into());
+                        }
+                        Err(error) => {
+                            app.set_status(error.to_string().into());
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    if let Some(path) = std::env::args().nth(1) {
+        app.set_file_path(path.clone().into());
+        app.invoke_open_file(path.into());
+    }
+
     app.run()
+}
+
+fn start_timer(timer: &Rc<Timer>, player: &Rc<RefCell<Option<Player>>>, app: &MainWindow) {
+    let player = player.clone();
+    let ui = app.as_weak();
+    let timer_ref = Rc::downgrade(timer);
+
+    timer.start(TimerMode::Repeated, Duration::from_millis(500), move || {
+        let Some(app) = ui.upgrade() else {
+            if let Some(timer) = timer_ref.upgrade() {
+                timer.stop();
+            }
+            return;
+        };
+
+        let finished = {
+            let state = player.borrow();
+
+            match state.as_ref() {
+                Some(current) if !current.is_empty() => {
+                    app.set_elapsed(format_time(current.position()).into());
+                    false
+                }
+                _ => true,
+            }
+        };
+
+        if finished {
+            player.borrow_mut().take();
+            app.set_playing(false);
+            app.set_has_track(false);
+            app.set_status("Finished".into());
+
+            if let Some(timer) = timer_ref.upgrade() {
+                timer.stop();
+            }
+        }
+    });
 }

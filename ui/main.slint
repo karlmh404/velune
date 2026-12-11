@@ -1,28 +1,48 @@
-import { Button } from "std-widgets.slint";
+import { Button, LineEdit, Slider } from "std-widgets.slint";
 
 export component MainWindow inherits Window {
     title: "Velune";
     preferred-width: 1000px;
     preferred-height: 640px;
-    min-width: 480px;
-    min-height: 360px;
+    min-width: 600px;
+    min-height: 400px;
 
     in-out property <bool> dark-mode: false;
+    in-out property <bool> playing: false;
+    in-out property <bool> has-track: false;
+    in-out property <string> file-path: "";
+    in-out property <string> track-title: "Nothing playing";
+    in-out property <string> status: "Open a local music file";
+    in-out property <string> elapsed: "0:00";
+    in-out property <float> volume: 35;
 
-    background: dark-mode ? #181a1f : #f7f8fa;
+    property <color> foreground: dark-mode ? #eef0f3 : #24272c;
+    property <color> secondary: dark-mode ? #969da8 : #747c87;
+    property <color> surface: dark-mode ? #23262c : #ffffff;
+    property <color> separator: dark-mode ? #353941 : #dfe3e8;
+    property <color> accent: dark-mode ? #aac3df : #58799d;
+
+    callback open-file(string);
+    callback toggle-playback();
+    callback stop-playback();
+    callback seek-by(int);
+    callback volume-changed(float);
+
+    background: dark-mode ? #181a1f : #f6f7f9;
 
     VerticalLayout {
-        padding: 28px;
-        spacing: 18px;
+        spacing: 0;
 
         HorizontalLayout {
-            height: 44px;
+            height: 66px;
+            padding-left: 24px;
+            padding-right: 24px;
 
             Text {
                 text: "Velune";
-                font-size: 26px;
+                font-size: 24px;
                 font-weight: 700;
-                color: dark-mode ? #f1f3f5 : #20242b;
+                color: root.foreground;
                 vertical-alignment: center;
             }
 
@@ -31,7 +51,7 @@ export component MainWindow inherits Window {
             }
 
             Button {
-                text: dark-mode ? "Light mode" : "Dark mode";
+                text: root.dark-mode ? "Light" : "Dark";
                 clicked => {
                     root.dark-mode = !root.dark-mode;
                 }
@@ -40,39 +60,209 @@ export component MainWindow inherits Window {
 
         Rectangle {
             height: 1px;
-            background: dark-mode ? #30343c : #dfe3e8;
+            background: root.separator;
         }
 
-        VerticalLayout {
+        HorizontalLayout {
             vertical-stretch: 1;
-            alignment: center;
-            spacing: 12px;
+            spacing: 0;
 
-            Text {
-                text: "Your music. Your space.";
-                font-size: 30px;
-                font-weight: 600;
-                horizontal-alignment: center;
-                color: dark-mode ? #f1f3f5 : #20242b;
+            Rectangle {
+                width: 168px;
+                background: root.surface;
+
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 18px;
+
+                    Text {
+                        text: "Library";
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: root.secondary;
+                    }
+
+                    Rectangle {
+                        height: 38px;
+                        border-radius: 6px;
+                        background: root.dark-mode ? #303740 : #e6edf5;
+
+                        Text {
+                            x: 12px;
+                            text: "Local music";
+                            color: root.foreground;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                    }
+
+                    Text {
+                        text: "Velune 0.1.0";
+                        font-size: 11px;
+                        color: root.secondary;
+                    }
+                }
             }
 
-            Text {
-                text: "Native. Lightweight. Free.";
-                font-size: 15px;
-                horizontal-alignment: center;
-                color: dark-mode ? #a0a9b5 : #727c89;
+            Rectangle {
+                width: 1px;
+                background: root.separator;
+            }
+
+            VerticalLayout {
+                padding: 28px;
+                spacing: 16px;
+
+                Text {
+                    text: "Your music";
+                    font-size: 28px;
+                    font-weight: 700;
+                    color: root.foreground;
+                }
+
+                Text {
+                    text: "Open an audio file to start listening.";
+                    font-size: 14px;
+                    color: root.secondary;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    height: 38px;
+
+                    LineEdit {
+                        text <=> root.file-path;
+                        placeholder-text: "/home/user/Music/song.mp3";
+                        horizontal-stretch: 1;
+
+                        accepted => {
+                            root.open-file(root.file-path);
+                        }
+                    }
+
+                    Button {
+                        text: "Open";
+                        clicked => {
+                            root.open-file(root.file-path);
+                        }
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: root.surface;
+                    border-color: root.separator;
+                    border-width: 1px;
+                    border-radius: 8px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 12px;
+
+                        Text {
+                            text: "♫";
+                            font-size: 48px;
+                            color: root.accent;
+                            horizontal-alignment: center;
+                        }
+
+                        Text {
+                            text: root.track-title;
+                            font-size: 20px;
+                            font-weight: 600;
+                            color: root.foreground;
+                            horizontal-alignment: center;
+                        }
+
+                        Text {
+                            text: root.status;
+                            font-size: 13px;
+                            color: root.secondary;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
             }
         }
 
         Rectangle {
             height: 1px;
-            background: dark-mode ? #30343c : #dfe3e8;
+            background: root.separator;
         }
 
-        Text {
-            text: "Velune 0.1.0 · Development build";
-            font-size: 12px;
-            color: dark-mode ? #a0a9b5 : #727c89;
+        Rectangle {
+            height: 100px;
+            background: root.surface;
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+
+                    Button {
+                        text: "-10s";
+                        enabled: root.has-track;
+                        clicked => { root.seek-by(-10); }
+                    }
+
+                    Button {
+                        text: root.playing ? "Pause" : "Play";
+                        enabled: root.has-track;
+                        clicked => { root.toggle-playback(); }
+                    }
+
+                    Button {
+                        text: "+10s";
+                        enabled: root.has-track;
+                        clicked => { root.seek-by(10); }
+                    }
+
+                    Button {
+                        text: "Stop";
+                        enabled: root.has-track;
+                        clicked => { root.stop-playback(); }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 12px;
+
+                    Text {
+                        text: root.elapsed;
+                        color: root.secondary;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+
+                    Text {
+                        text: "Volume";
+                        font-size: 12px;
+                        color: root.secondary;
+                        vertical-alignment: center;
+                    }
+
+                    Slider {
+                        width: 130px;
+                        minimum: 0;
+                        maximum: 100;
+                        value <=> root.volume;
+
+                        changed(v) => {
+                            root.volume-changed(v);
+                        }
+                    }
+                }
+            }
         }
     }
 }
