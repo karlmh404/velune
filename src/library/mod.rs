@@ -1,3 +1,4 @@
+pub mod metadata;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -7,6 +8,9 @@ const MAX_TRACKS: usize = 20_000;
 #[derive(Debug, Clone)]
 pub struct Song {
     pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub duration: u64,
     pub path: PathBuf,
 }
 
@@ -46,16 +50,17 @@ pub fn scan(root: &Path) -> io::Result<Vec<Song>> {
                 continue;
             }
 
-            let Some(title) = path.file_stem().and_then(|name| name.to_str()) else {
-                continue;
-            };
-
             if path.to_str().is_none() {
                 continue;
             }
 
+            let tags = metadata::read(&path);
+
             songs.push(Song {
-                title: title.to_owned(),
+                title: tags.title,
+                artist: tags.artist,
+                album: tags.album,
+                duration: tags.duration,
                 path,
             });
 

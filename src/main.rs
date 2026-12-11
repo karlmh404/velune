@@ -98,12 +98,19 @@ fn main() -> Result<(), slint::PlatformError> {
                     app.set_duration_secs(duration.as_secs_f32());
                     app.set_duration_label(format_time(duration).into());
 
-                    let title = Path::new(path)
-                        .file_stem()
-                        .and_then(|name| name.to_str())
-                        .unwrap_or("Unknown track");
+                    app.set_track_title(
+                        Path::new(path)
+                            .file_stem()
+                            .and_then(|name| name.to_str())
+                            .unwrap_or("Unknown track")
+                            .into(),
+                    );
 
-                    app.set_track_title(title.into());
+                    app.set_track_artist("".into());
+                    app.set_has_cover(false);
+                    app.set_track_cover(slint::Image::default());
+
+                    load_track_details(&app, path.to_owned());
                     app.set_elapsed("0:00".into());
                     app.set_status("Playing".into());
                     app.set_has_track(true);
@@ -483,12 +490,51 @@ fn filter_library(app: &MainWindow, songs: &[velune::library::Song], query: &str
 
     let tracks: Vec<LibraryTrack> = songs
         .iter()
-        .filter(|song| query.is_empty() || song.title.to_lowercase().contains(&query))
+        .filter(|song| {
+            query.is_empty()
+                || song.title.to_lowercase().contains(&query)
+                || song.artist.to_lowercase().contains(&query)
+                || song.album.to_lowercase().contains(&query)
+        })
         .map(|song| LibraryTrack {
             title: song.title.as_str().into(),
+            artist: song.artist.as_str().into(),
+            album: song.album.as_str().into(),
+            duration: format_time(Duration::from_secs(song.duration)).into(),
             path: song.path.to_string_lossy().as_ref().into(),
         })
         .collect();
 
     app.set_tracks(slint::ModelRc::new(slint::VecModel::from(tracks)));
+}
+
+fn load_track_details(app: &MainWindow, path: String) {
+    let ui = app.as_weak();
+
+    std::thread::spawn(move || {
+        let file = Path::new(&path);
+
+        let metadata = velune::library::metadata::read(file);
+        let cover = velune::library::metadata::cover(file);
+
+        let _ = ui.upgrade_in_event_loop(move |app| {
+            if app.get_file_path().as_str() != path {
+                return;
+            }
+
+            app.set_track_title(metadata.title.into());
+            app.set_track_artist(metadata.artist.into());
+
+            if let Some(cover) = cover {
+                let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                    &cover.pixels,
+                    cover.width,
+                    cover.height,
+                );
+
+                app.set_track_cover(slint::Image::from_rgba8(pixels));
+                app.set_has_cover(true);
+            }
+        });
+    });
 }

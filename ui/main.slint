@@ -3,6 +3,9 @@ import { Action, Navigation, IconButton } from "components/controls.slint";
 
 export struct LibraryTrack {
     title: string,
+    artist: string,
+    album: string,
+    duration: string,
     path: string,
 }
 
@@ -18,6 +21,9 @@ export component MainWindow inherits Window {
     in-out property <bool> has-track: false;
     in-out property <string> file-path: "";
     in-out property <string> track-title: "Nothing playing";
+    in-out property <string> track-artist: "";
+    in-out property <image> track-cover;
+    in-out property <bool> has-cover: false;
     in-out property <string> status: "";
     in-out property <string> elapsed: "0:00";
     in-out property <float> volume: 35;
@@ -202,7 +208,7 @@ export component MainWindow inherits Window {
 
                         if root.search == "" && !input.has-focus: Text {
                             x: 40px;
-                            text: "Search songs";
+                            text: "Search songs, artists, albums";
                             color: root.secondary;
                             font-size: 14px;
                             vertical-alignment: center;
@@ -388,13 +394,44 @@ export component MainWindow inherits Window {
                                         }
                                     }
 
-                                    Text {
+                                    VerticalLayout {
                                         horizontal-stretch: 1;
-                                        text: track.title;
-                                        font-size: 14px;
-                                        color: root.foreground;
+                                        alignment: center;
+                                        spacing: 3px;
+
+                                        Text {
+                                            text: track.title;
+                                            font-size: 14px;
+                                            color: root.foreground;
+                                            overflow: elide;
+                                        }
+
+                                        Text {
+                                            text: track.artist == ""
+                                                ? "Unknown artist"
+                                                : track.artist;
+                                            font-size: 11px;
+                                            color: root.secondary;
+                                            overflow: elide;
+                                        }
+                                    }
+
+                                    Text {
+                                        width: 110px;
+                                        text: track.album;
+                                        font-size: 12px;
+                                        color: root.secondary;
                                         overflow: elide;
                                         vertical-alignment: center;
+                                    }
+
+                                    Text {
+                                        width: 40px;
+                                        text: track.duration;
+                                        font-size: 12px;
+                                        color: root.secondary;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
                                     }
 
                                     Text {
@@ -499,13 +536,20 @@ export component MainWindow inherits Window {
                         border-radius: 6px;
                         background: root.hover;
 
-                        Image {
+                        if !root.has-cover: Image {
                             source: @image-url("icons/music.svg");
                             colorize: root.secondary;
                             width: 23px;
                             height: 23px;
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
+                        }
+
+                        if root.has-cover: Image {
+                            source: root.track-cover;
+                            width: parent.width;
+                            height: parent.height;
+                            image-fit: cover;
                         }
                     }
 
@@ -523,7 +567,9 @@ export component MainWindow inherits Window {
                         }
 
                         Text {
-                            text: root.status;
+                            text: root.track-artist == ""
+                                ? root.status
+                                : root.track-artist;
                             font-size: 12px;
                             color: root.secondary;
                             overflow: elide;
