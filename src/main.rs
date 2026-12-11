@@ -17,6 +17,19 @@ fn main() -> Result<(), slint::PlatformError> {
     let player = Rc::new(RefCell::new(None::<Player>));
     let timer = Rc::new(Timer::default());
 
+    let library = std::sync::Arc::new(std::sync::Mutex::new(Vec::<velune::library::Song>::new()));
+
+    {
+        let library = library.clone();
+        let ui = app.as_weak();
+
+        app.on_search_changed(move |query| {
+            if let Some(app) = ui.upgrade() {
+                filter_library(&app, &library.lock().unwrap(), query.as_str());
+            }
+        });
+    }
+
     {
         let player = player.clone();
         let timer = timer.clone();
@@ -163,6 +176,8 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let ui = app.as_weak();
 
+        let library = library.clone();
+
         app.on_scan_folder(move |folder| {
             let Some(app) = ui.upgrade() else {
                 return;
@@ -184,6 +199,8 @@ fn main() -> Result<(), slint::PlatformError> {
 
             let ui = app.as_weak();
 
+            let library = library.clone();
+
             std::thread::spawn(move || {
                 let result = velune::library::scan(std::path::Path::new(&folder));
 
@@ -194,15 +211,11 @@ fn main() -> Result<(), slint::PlatformError> {
                         Ok(songs) => {
                             let count = songs.len();
 
-                            let tracks: Vec<LibraryTrack> = songs
-                                .into_iter()
-                                .map(|song| LibraryTrack {
-                                    title: song.title.into(),
-                                    path: song.path.to_string_lossy().as_ref().into(),
-                                })
-                                .collect();
-
-                            app.set_tracks(slint::ModelRc::new(slint::VecModel::from(tracks)));
+                            {
+                                let mut stored = library.lock().unwrap();
+                                *stored = songs;
+                                filter_library(&app, &stored, app.get_search().as_str());
+                            }
 
                             app.set_library_status(format!("{count} tracks").into());
                         }
@@ -341,4 +354,19 @@ fn save_settings(app: &MainWindow) {
     if let Err(error) = settings.save() {
         app.set_status(error.to_string().into());
     }
+}
+
+fn filter_library(app: &MainWindow, songs: &[velune::library::Song], query: &str) {
+    let query = query.trim().to_lowercase();
+
+    let tracks: Vec<LibraryTrack> = songs
+        .iter()
+        .filter(|song| query.is_empty() || song.title.to_lowercase().contains(&query))
+        .map(|song| LibraryTrack {
+            title: song.title.as_str().into(),
+            path: song.path.to_string_lossy().as_ref().into(),
+        })
+        .collect();
+
+    app.set_tracks(slint::ModelRc::new(slint::VecModel::from(tracks)));
 }

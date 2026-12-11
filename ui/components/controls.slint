@@ -1,0 +1,77 @@
+export component Action inherits Rectangle {
+    in property <string> label;
+    in property <color> ink: #30343b;
+    in property <color> fill: transparent;
+    in property <color> hover-fill: #e5e9ef;
+    in property <bool> enabled: true;
+
+    callback clicked();
+
+    height: 38px;
+    min-width: 38px;
+    border-radius: 7px;
+
+    background: touch.has-hover && enabled
+        ? hover-fill : fill;
+
+    Text {
+        text: root.label;
+        color: root.ink;
+        opacity: root.enabled ? 1 : 0.4;
+        font-size: 13px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Navigation inherits Rectangle {
+    in property <string> label;
+    in property <string> symbol;
+    in property <bool> selected;
+    in property <color> ink;
+    in property <color> active-fill;
+    in property <color> hover-fill;
+
+    callback clicked();
+
+    height: 42px;
+    border-radius: 7px;
+
+    background: selected ? active-fill :
+        hit.has-hover ? hover-fill : transparent;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+
+        Text {
+            width: 22px;
+            text: root.symbol;
+            font-size: 17px;
+            color: root.ink;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: root.label;
+            color: root.ink;
+            font-size: 13px;
+            font-weight: root.selected ? 600 : 400;
+            vertical-alignment: center;
+        }
+    }
+
+    hit := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
