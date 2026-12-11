@@ -20,6 +20,69 @@ fn main() -> Result<(), slint::PlatformError> {
     let queue = Rc::new(RefCell::new(Queue::default()));
     let queue_navigation = Rc::new(std::cell::Cell::new(false));
 
+    let online_queue = Rc::new(RefCell::new(Vec::<LibraryTrack>::new()));
+
+    {
+        let ui = app.as_weak();
+
+        app.on_online_search(move |query| {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+
+            let query = query.trim().to_owned();
+
+            if query.is_empty() || app.get_online_loading() {
+                return;
+            }
+
+            app.set_online_loading(true);
+            app.set_online_status("Searching Audius...".into());
+
+            let ui = app.as_weak();
+
+            std::thread::spawn(move || {
+                let result = (|| {
+                    let mut client = velune::net::Client::new()?;
+
+                    velune::providers::audius::AudiusProvider::search(&mut client, &query)
+                })()
+                .map_err(|error| error.to_string());
+
+                let _ = ui.upgrade_in_event_loop(move |app| {
+                    app.set_online_loading(false);
+
+                    match result {
+                        Ok(tracks) => {
+                            let count = tracks.len();
+
+                            let rows: Vec<LibraryTrack> = tracks
+                                .into_iter()
+                                .map(|track| LibraryTrack {
+                                    title: track.title.into(),
+                                    artist: track.artist.into(),
+                                    album: "Audius".into(),
+                                    duration: format_time(Duration::from_secs(
+                                        track.duration_secs.unwrap_or(0),
+                                    ))
+                                    .into(),
+                                    path: format!("audius:{}", track.id).into(),
+                                })
+                                .collect();
+
+                            app.set_online_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
+
+                            app.set_online_status(format!("{count} songs · Audius").into());
+                        }
+                        Err(error) => {
+                            app.set_online_status(error.into());
+                        }
+                    }
+                });
+            });
+        });
+    }
+
     let library = std::sync::Arc::new(std::sync::Mutex::new(Vec::<velune::library::Song>::new()));
 
     {
@@ -40,6 +103,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
         let queue = queue.clone();
         let queue_navigation = queue_navigation.clone();
+        let online_queue = online_queue.clone();
 
         app.on_open_file(move |path| {
             let Some(app) = ui.upgrade() else {
@@ -47,6 +111,101 @@ fn main() -> Result<(), slint::PlatformError> {
             };
 
             let path = path.trim();
+
+            if let Some(id) = path.strip_prefix("audius:") {
+                let from_queue = queue_navigation.replace(false);
+
+                let Some(url) = velune::providers::audius::AudiusProvider::stream_url(id) else {
+                    app.set_online_status("Invalid track".into());
+                    return;
+                };
+
+                if app.get_connecting() {
+                    return;
+                }
+
+                let rows = if from_queue {
+                    online_queue.borrow().clone()
+                } else {
+                    app.get_online_tracks().iter().collect::<Vec<_>>()
+                };
+
+                let Some(track) = rows
+                    .iter()
+                    .find(|track| track.path.as_str() == path)
+                    .cloned()
+                else {
+                    return;
+                };
+
+                app.set_connecting(true);
+                app.set_online_status("Connecting...".into());
+
+                let result = (|| {
+                    let mut state = player.borrow_mut();
+
+                    if let Some(current) = state.as_ref() {
+                        current.play_url(&url)?;
+                    } else {
+                        let next = Player::new()?;
+                        next.volume(app.get_volume() / 100.0);
+                        next.play_url(&url)?;
+                        *state = Some(next);
+                    }
+
+                    Ok::<Duration, Box<dyn std::error::Error>>(
+                        state
+                            .as_ref()
+                            .and_then(Player::duration)
+                            .unwrap_or_default(),
+                    )
+                })();
+
+                app.set_connecting(false);
+
+                match result {
+                    Ok(duration) => {
+                        if !from_queue {
+                            let paths = rows
+                                .iter()
+                                .map(|row| row.path.as_str().into())
+                                .collect::<Vec<std::path::PathBuf>>();
+
+                            let index = rows
+                                .iter()
+                                .position(|row| row.path.as_str() == path)
+                                .unwrap_or(0);
+
+                            queue.borrow_mut().replace(paths, index);
+                            *online_queue.borrow_mut() = rows;
+                        }
+
+                        app.set_file_path(path.into());
+                        app.set_track_title(track.title);
+                        app.set_track_artist(track.artist);
+                        app.set_track_cover(slint::Image::default());
+                        app.set_has_cover(false);
+                        app.set_position(0.0);
+                        app.set_elapsed("0:00".into());
+                        app.set_duration_secs(duration.as_secs_f32());
+                        app.set_duration_label(format_time(duration).into());
+                        app.set_has_track(true);
+                        app.set_playing(true);
+                        app.set_status("Playing".into());
+                        app.set_online_status("Audius · Ready".into());
+
+                        start_timer(&timer, &player, &app);
+                    }
+                    Err(error) => {
+                        app.set_online_status(error.to_string().into());
+                        if from_queue {
+                            app.invoke_stop_playback();
+                        }
+                    }
+                }
+
+                return;
+            }
 
             if !Path::new(path).is_file() {
                 app.set_status("File not found".into());
@@ -388,7 +547,6 @@ fn main() -> Result<(), slint::PlatformError> {
                 let _ = ui.upgrade_in_event_loop(move |app| match result {
                     Ok(Some(path)) => {
                         let path = path.to_string_lossy();
-                        app.set_file_path(path.as_ref().into());
                         app.invoke_open_file(path.as_ref().into());
                     }
                     Ok(None) => {}

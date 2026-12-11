@@ -36,7 +36,13 @@ export component MainWindow inherits Window {
     in-out property <bool> scanning: false;
     in-out property <string> search: "";
 
-    property <int> page: 0;
+    in-out property <int> page: 0;
+    in-out property <[LibraryTrack]> online-tracks;
+    in-out property <bool> online-loading: false;
+    in-out property <string> online-status: "Search for music";
+    in-out property <bool> connecting: false;
+
+    callback online-search(string);
 
     property <color> foreground: dark-mode ? #f0efed : #252525;
     property <color> secondary: dark-mode ? #a3a3a3 : #72716e;
@@ -106,6 +112,16 @@ export component MainWindow inherits Window {
                         active-fill: root.selected;
                         hover-fill: root.hover;
                         clicked => { root.page = 0; }
+                    }
+
+                    Navigation {
+                        icon: @image-url("icons/online.svg");
+                        label: "Online";
+                        selected: root.page == 3;
+                        ink: root.foreground;
+                        active-fill: root.selected;
+                        hover-fill: root.hover;
+                        clicked => { root.page = 3; }
                     }
 
                     Navigation {
@@ -201,8 +217,16 @@ export component MainWindow inherits Window {
                             single-line: true;
 
                             edited => {
-                                root.page = 1;
-                                root.search-changed(self.text);
+                                if root.page != 3 {
+                                    root.page = 1;
+                                    root.search-changed(self.text);
+                                }
+                            }
+
+                            accepted => {
+                                if root.page == 3 {
+                                    root.online-search(self.text);
+                                }
                             }
                         }
 
@@ -229,7 +253,7 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                if root.page != 2: VerticalLayout {
+                if root.page != 2 && root.page != 3: VerticalLayout {
                     spacing: 14px;
 
                     Text {
@@ -446,6 +470,142 @@ export component MainWindow inherits Window {
                                     mouse-cursor: pointer;
                                     clicked => {
                                         root.file-path = track.path;
+                                        root.open-file(track.path);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if root.page == 3: VerticalLayout {
+                    spacing: 14px;
+
+                    Text {
+                        text: "Explore music";
+                        font-size: 32px;
+                        font-weight: 700;
+                        color: root.foreground;
+                    }
+
+                    HorizontalLayout {
+                        height: 38px;
+                        spacing: 12px;
+
+                        Text {
+                            text: root.online-status;
+                            color: root.secondary;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+
+                        Action {
+                            width: 100px;
+                            label: root.online-loading ? "Searching..." : "Search";
+                            enabled: !root.online-loading;
+                            ink: root.foreground;
+                            fill: root.hover;
+                            hover-fill: root.selected;
+
+                            clicked => {
+                                root.online-search(root.search);
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        clip: true;
+
+                        if root.online-tracks.length == 0: VerticalLayout {
+                            alignment: center;
+                            spacing: 10px;
+
+                            Text {
+                                text: root.online-loading
+                                    ? "Searching music..."
+                                    : "Discover something new";
+                                font-size: 24px;
+                                font-weight: 600;
+                                color: root.foreground;
+                                horizontal-alignment: center;
+                            }
+
+                            Text {
+                                text: "Search songs or artists on Audius.";
+                                color: root.secondary;
+                                horizontal-alignment: center;
+                            }
+                        }
+
+                        ListView {
+                            for track[i] in root.online-tracks: Rectangle {
+                                height: 58px;
+
+                                background: root.has-track && root.file-path == track.path
+                                    ? root.selected
+                                    : online-hit.has-hover ? root.hover : transparent;
+
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 14px;
+
+                                    Rectangle {
+                                        width: 38px;
+                                        height: 38px;
+                                        border-radius: 6px;
+                                        background: root.hover;
+
+                                        Image {
+                                            source: @image-url("icons/music.svg");
+                                            colorize: root.secondary;
+                                            width: 20px;
+                                            height: 20px;
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 3px;
+
+                                        Text {
+                                            text: track.title;
+                                            color: root.foreground;
+                                            font-size: 14px;
+                                            overflow: elide;
+                                        }
+
+                                        Text {
+                                            text: track.artist;
+                                            color: root.secondary;
+                                            font-size: 12px;
+                                            overflow: elide;
+                                        }
+                                    }
+
+                                    Text {
+                                        width: 45px;
+                                        text: track.duration;
+                                        color: root.secondary;
+                                        font-size: 12px;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Image {
+                                        width: 18px;
+                                        height: 18px;
+                                        source: @image-url("icons/play.svg");
+                                        colorize: root.secondary;
+                                    }
+                                }
+
+                                online-hit := TouchArea {
+                                    enabled: !root.connecting;
+                                    mouse-cursor: pointer;
+                                    clicked => {
                                         root.open-file(track.path);
                                     }
                                 }

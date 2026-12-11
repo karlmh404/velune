@@ -1,3 +1,4 @@
+pub mod audius;
 pub mod local;
 pub mod youtube;
 
@@ -5,6 +6,7 @@ pub mod youtube;
 pub enum Source {
     Local,
     YouTube,
+    Audius,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

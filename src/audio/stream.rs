@@ -12,6 +12,7 @@ pub struct Stream {
     position: u64,
     length: u64,
     etag: Option<String>,
+    redirects: u8,
 }
 
 impl Stream {
@@ -35,6 +36,8 @@ impl Stream {
         handle.ssl_verify_peer(true).map_err(io::Error::other)?;
         handle.ssl_verify_host(true).map_err(io::Error::other)?;
         handle.follow_location(false).map_err(io::Error::other)?;
+        handle.max_redirections(5).map_err(io::Error::other)?;
+
         handle.useragent("Velune/0.1").map_err(io::Error::other)?;
 
         let mut stream = Self {
@@ -44,6 +47,7 @@ impl Stream {
             position: 0,
             length: 0,
             etag: None,
+            redirects: 0,
         };
 
         stream.fill()?;
@@ -137,6 +141,29 @@ impl Stream {
         }
 
         let status = handle.response_code().map_err(io::Error::other)?;
+
+        if matches!(status, 301 | 302 | 303 | 307 | 308) {
+            if self.redirects >= 5 {
+                return Err(io::Error::other("Too many redirects"));
+            }
+
+            let url = handle
+                .redirect_url()
+                .map_err(io::Error::other)?
+                .ok_or_else(|| io::Error::other("Missing redirect"))?
+                .to_owned();
+
+            if !url.starts_with("https://") {
+                return Err(io::Error::other("Unsafe redirect"));
+            }
+
+            handle.url(&url).map_err(io::Error::other)?;
+            self.redirects += 1;
+
+            return self.fill();
+        }
+
+        self.redirects = 0;
 
         if status != 206 {
             return Err(io::Error::other(format!(
