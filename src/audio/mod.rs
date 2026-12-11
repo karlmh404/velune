@@ -1,3 +1,5 @@
+pub mod queue;
+use rodio::Source;
 use rodio::{Decoder, OutputStream, OutputStreamBuilder, Sink};
 use std::error::Error;
 use std::fs::File;
@@ -7,6 +9,7 @@ use std::time::Duration;
 pub struct Player {
     _stream: OutputStream,
     sink: Sink,
+    duration: std::cell::Cell<Option<Duration>>,
 }
 
 impl Player {
@@ -17,6 +20,7 @@ impl Player {
         Ok(Self {
             _stream: stream,
             sink,
+            duration: std::cell::Cell::new(None),
         })
     }
 
@@ -24,6 +28,7 @@ impl Player {
         let file = File::open(path)?;
         let source = Decoder::try_from(file)?;
 
+        self.duration.set(source.total_duration());
         self.sink.clear();
         self.sink.append(source);
         self.sink.play();
@@ -45,6 +50,10 @@ impl Player {
 
     pub fn volume(&self, value: f32) {
         self.sink.set_volume(value.clamp(0.0, 1.0));
+    }
+
+    pub fn duration(&self) -> Option<Duration> {
+        self.duration.get()
     }
 
     pub fn position(&self) -> Duration {

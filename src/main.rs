@@ -1,9 +1,10 @@
+use slint::Model;
 use slint::{ComponentHandle, Timer, TimerMode};
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
-use velune::audio::Player;
+use velune::audio::{Player, queue::Queue};
 
 slint::include_modules!();
 
@@ -16,6 +17,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let app = MainWindow::new()?;
     let player = Rc::new(RefCell::new(None::<Player>));
     let timer = Rc::new(Timer::default());
+    let queue = Rc::new(RefCell::new(Queue::default()));
+    let queue_navigation = Rc::new(std::cell::Cell::new(false));
 
     let library = std::sync::Arc::new(std::sync::Mutex::new(Vec::<velune::library::Song>::new()));
 
@@ -35,6 +38,9 @@ fn main() -> Result<(), slint::PlatformError> {
         let timer = timer.clone();
         let ui = app.as_weak();
 
+        let queue = queue.clone();
+        let queue_navigation = queue_navigation.clone();
+
         app.on_open_file(move |path| {
             let Some(app) = ui.upgrade() else {
                 return;
@@ -47,16 +53,50 @@ fn main() -> Result<(), slint::PlatformError> {
                 return;
             }
 
+            let from_queue = queue_navigation.replace(false);
+
             let result = (|| {
-                let next = Player::new()?;
-                next.volume(app.get_volume() / 100.0);
-                next.play(path)?;
-                Ok::<Player, Box<dyn std::error::Error>>(next)
+                let mut state = player.borrow_mut();
+
+                if let Some(current) = state.as_ref() {
+                    current.play(path)?;
+                } else {
+                    let next = Player::new()?;
+                    next.volume(app.get_volume() / 100.0);
+                    next.play(path)?;
+                    *state = Some(next);
+                }
+
+                Ok::<Duration, Box<dyn std::error::Error>>(
+                    state
+                        .as_ref()
+                        .and_then(Player::duration)
+                        .unwrap_or_default(),
+                )
             })();
 
             match result {
-                Ok(next) => {
-                    *player.borrow_mut() = Some(next);
+                Ok(duration) => {
+                    if !from_queue {
+                        let tracks: Vec<std::path::PathBuf> = app
+                            .get_tracks()
+                            .iter()
+                            .map(|track| track.path.as_str().into())
+                            .collect();
+
+                        let selected = tracks.iter().position(|track| track == Path::new(path));
+
+                        if let Some(index) = selected {
+                            queue.borrow_mut().replace(tracks, index);
+                        } else {
+                            queue.borrow_mut().replace(vec![path.into()], 0);
+                        }
+                    }
+
+                    app.set_file_path(path.into());
+                    app.set_position(0.0);
+                    app.set_duration_secs(duration.as_secs_f32());
+                    app.set_duration_label(format_time(duration).into());
 
                     let title = Path::new(path)
                         .file_stem()
@@ -122,6 +162,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 app.set_playing(false);
                 app.set_has_track(false);
                 app.set_elapsed("0:00".into());
+                app.set_position(0.0);
+                app.set_duration_secs(0.0);
+                app.set_duration_label("0:00".into());
                 app.set_status("Stopped".into());
             }
         });
@@ -157,6 +200,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 if let Some(app) = ui.upgrade() {
                     match current.seek(target) {
                         Ok(()) => {
+                            app.set_position(target.as_secs_f32());
                             app.set_elapsed(format_time(target).into());
                         }
                         Err(error) => {
@@ -164,6 +208,85 @@ fn main() -> Result<(), slint::PlatformError> {
                         }
                     }
                 }
+            }
+        });
+    }
+
+    {
+        let player = player.clone();
+        let ui = app.as_weak();
+
+        app.on_seek_to(move |seconds| {
+            let state = player.borrow();
+
+            if let Some(current) = state.as_ref()
+                && let Some(app) = ui.upgrade()
+            {
+                let target = Duration::from_secs_f32(seconds.max(0.0));
+
+                match current.seek(target) {
+                    Ok(()) => {
+                        app.set_position(target.as_secs_f32());
+                        app.set_elapsed(format_time(target).into());
+                    }
+                    Err(error) => {
+                        app.set_status(error.to_string().into());
+                    }
+                }
+            }
+        });
+    }
+
+    {
+        let queue = queue.clone();
+
+        app.on_shuffle_changed(move |enabled| {
+            queue.borrow_mut().set_shuffle(enabled);
+        });
+    }
+
+    {
+        let queue = queue.clone();
+
+        app.on_repeat_changed(move |enabled| {
+            queue.borrow_mut().set_repeat(enabled);
+        });
+    }
+
+    {
+        let queue = queue.clone();
+        let navigation = queue_navigation.clone();
+        let ui = app.as_weak();
+
+        app.on_next_track(move || {
+            let next = queue.borrow_mut().advance();
+
+            if let Some(app) = ui.upgrade() {
+                if let Some(path) = next {
+                    navigation.set(true);
+                    app.invoke_open_file(path.to_string_lossy().as_ref().into());
+                    navigation.set(false);
+                } else {
+                    app.invoke_stop_playback();
+                }
+            }
+        });
+    }
+
+    {
+        let queue = queue.clone();
+        let navigation = queue_navigation.clone();
+        let ui = app.as_weak();
+
+        app.on_previous_track(move || {
+            let previous = queue.borrow_mut().previous();
+
+            if let Some(path) = previous
+                && let Some(app) = ui.upgrade()
+            {
+                navigation.set(true);
+                app.invoke_open_file(path.to_string_lossy().as_ref().into());
+                navigation.set(false);
             }
         });
     }
@@ -325,7 +448,9 @@ fn start_timer(timer: &Rc<Timer>, player: &Rc<RefCell<Option<Player>>>, app: &Ma
 
             match state.as_ref() {
                 Some(current) if !current.is_empty() => {
-                    app.set_elapsed(format_time(current.position()).into());
+                    let position = current.position();
+                    app.set_position(position.as_secs_f32());
+                    app.set_elapsed(format_time(position).into());
                     false
                 }
                 _ => true,
@@ -333,14 +458,11 @@ fn start_timer(timer: &Rc<Timer>, player: &Rc<RefCell<Option<Player>>>, app: &Ma
         };
 
         if finished {
-            player.borrow_mut().take();
-            app.set_playing(false);
-            app.set_has_track(false);
-            app.set_status("Finished".into());
-
             if let Some(timer) = timer_ref.upgrade() {
                 timer.stop();
             }
+
+            app.invoke_next_track();
         }
     });
 }

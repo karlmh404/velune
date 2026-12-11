@@ -46,6 +46,13 @@ export component MainWindow inherits Window {
     callback stop-playback();
     callback seek-by(int);
     callback seek-to(float);
+    callback next-track();
+    callback previous-track();
+    callback shuffle-changed(bool);
+    callback repeat-changed(bool);
+
+    in-out property <bool> shuffle: false;
+    in-out property <bool> repeat: false;
     callback volume-changed(float);
     callback scan-folder(string);
     callback pick-file();
@@ -481,7 +488,7 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     x: 0px;
                     y: 0px;
-                    width: parent.width / 2 - 110px;
+                    width: parent.width / 2 - 155px;
                     height: parent.height;
                     alignment: start;
                     spacing: 12px;
@@ -527,17 +534,29 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
-                    width: 148px;
+                    width: 244px;
                     height: 44px;
                     alignment: center;
                     spacing: 10px;
+
+                    IconButton {
+                        icon: @image-url("icons/shuffle.svg");
+                        ink: root.shuffle ? root.accent : root.secondary;
+                        fill: root.shuffle ? root.selected : transparent;
+                        hover-fill: root.hover;
+
+                        clicked => {
+                            root.shuffle = !root.shuffle;
+                            root.shuffle-changed(root.shuffle);
+                        }
+                    }
 
                     IconButton {
                         icon: @image-url("icons/back.svg");
                         ink: root.foreground;
                         hover-fill: root.hover;
                         enabled: root.has-track;
-                        clicked => { root.seek-by(-10); }
+                        clicked => { root.previous-track(); }
                     }
 
                     IconButton {
@@ -561,7 +580,19 @@ export component MainWindow inherits Window {
                         ink: root.foreground;
                         hover-fill: root.hover;
                         enabled: root.has-track;
-                        clicked => { root.seek-by(10); }
+                        clicked => { root.next-track(); }
+                    }
+
+                    IconButton {
+                        icon: @image-url("icons/repeat.svg");
+                        ink: root.repeat ? root.accent : root.secondary;
+                        fill: root.repeat ? root.selected : transparent;
+                        hover-fill: root.hover;
+
+                        clicked => {
+                            root.repeat = !root.repeat;
+                            root.repeat-changed(root.repeat);
+                        }
                     }
                 }
 
