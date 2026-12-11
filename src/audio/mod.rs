@@ -1,4 +1,5 @@
 pub mod queue;
+pub mod stream;
 use rodio::Source;
 use rodio::{Decoder, OutputStream, OutputStreamBuilder, Sink};
 use std::error::Error;
@@ -27,6 +28,25 @@ impl Player {
     pub fn play(&self, path: impl AsRef<Path>) -> Result<(), Box<dyn Error>> {
         let file = File::open(path)?;
         let source = Decoder::try_from(file)?;
+
+        self.duration.set(source.total_duration());
+        self.sink.clear();
+        self.sink.append(source);
+        self.sink.play();
+
+        Ok(())
+    }
+
+    pub fn play_url(&self, url: &str) -> Result<(), Box<dyn Error>> {
+        let stream = stream::Stream::open(url)?;
+        let length = stream.len();
+
+        let source = Decoder::builder()
+            .with_data(stream)
+            .with_byte_len(length)
+            .with_seekable(true)
+            .with_hint("mp3")
+            .build()?;
 
         self.duration.set(source.total_duration());
         self.sink.clear();
