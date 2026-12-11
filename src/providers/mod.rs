@@ -1,4 +1,5 @@
 pub mod audius;
+pub mod catalog;
 pub mod local;
 pub mod youtube;
 

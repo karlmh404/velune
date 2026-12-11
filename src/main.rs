@@ -36,43 +36,96 @@ fn main() -> Result<(), slint::PlatformError> {
                 return;
             }
 
+            let category = app.get_search_category();
+
             app.set_online_loading(true);
-            app.set_online_status("Searching Audius...".into());
+            app.set_online_status("Searching...".into());
 
             let ui = app.as_weak();
 
             std::thread::spawn(move || {
-                let result = (|| {
-                    let mut client = velune::net::Client::new()?;
+                let result = (|| -> Result<Vec<_>, Box<dyn std::error::Error>> {
+                    if category == 3 {
+                        let mut client = velune::net::Client::new()?;
 
-                    velune::providers::audius::AudiusProvider::search(&mut client, &query)
+                        let tracks =
+                            velune::providers::audius::AudiusProvider::search(&mut client, &query)?;
+
+                        return Ok(tracks
+                            .into_iter()
+                            .map(|track| {
+                                (
+                                    track.title,
+                                    track.artist,
+                                    format_time(Duration::from_secs(
+                                        track.duration_secs.unwrap_or(0),
+                                    )),
+                                    format!("audius:{}", track.id),
+                                )
+                            })
+                            .collect());
+                    }
+
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()?;
+
+                    let tracks = runtime.block_on(async {
+                        tokio::time::timeout(
+                            Duration::from_secs(25),
+                            velune::providers::catalog::search(&query, category),
+                        )
+                        .await?
+                    })?;
+
+                    Ok(tracks
+                        .into_iter()
+                        .map(|track| {
+                            (
+                                track.title,
+                                track.subtitle,
+                                track.detail,
+                                format!("ytm:{}:{}", track.kind, track.id),
+                            )
+                        })
+                        .collect())
                 })()
                 .map_err(|error| error.to_string());
 
                 let _ = ui.upgrade_in_event_loop(move |app| {
                     app.set_online_loading(false);
 
+                    if app.get_search_category() != category
+                        || app.get_search().as_str().trim() != query
+                    {
+                        app.invoke_online_search(app.get_search());
+                        return;
+                    }
+
                     match result {
                         Ok(tracks) => {
                             let count = tracks.len();
 
-                            let rows: Vec<LibraryTrack> = tracks
+                            let rows = tracks
                                 .into_iter()
-                                .map(|track| LibraryTrack {
-                                    title: track.title.into(),
-                                    artist: track.artist.into(),
-                                    album: "Audius".into(),
-                                    duration: format_time(Duration::from_secs(
-                                        track.duration_secs.unwrap_or(0),
-                                    ))
-                                    .into(),
-                                    path: format!("audius:{}", track.id).into(),
+                                .map(|(title, artist, detail, path)| LibraryTrack {
+                                    title: title.into(),
+                                    artist: artist.into(),
+                                    album: "".into(),
+                                    duration: detail.into(),
+                                    path: path.into(),
                                 })
-                                .collect();
+                                .collect::<Vec<_>>();
 
                             app.set_online_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
 
-                            app.set_online_status(format!("{count} songs · Audius").into());
+                            let source = if category == 3 {
+                                "Audius"
+                            } else {
+                                "YouTube Music"
+                            };
+
+                            app.set_online_status(format!("{count} results · {source}").into());
                         }
                         Err(error) => {
                             app.set_online_status(error.into());
@@ -111,6 +164,30 @@ fn main() -> Result<(), slint::PlatformError> {
             };
 
             let path = path.trim();
+
+            if let Some(item) = path.strip_prefix("ytm:") {
+                if let Some((kind, id)) = item.split_once(':') {
+                    if id.is_empty()
+                        || !id
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                    {
+                        return;
+                    }
+
+                    let url = match kind {
+                        "song" => format!("https://music.youtube.com/watch?v={id}"),
+                        "album" | "artist" => format!("https://music.youtube.com/browse/{id}"),
+                        _ => return,
+                    };
+
+                    if let Err(error) = std::process::Command::new("xdg-open").arg(url).spawn() {
+                        app.set_online_status(error.to_string().into());
+                    }
+                }
+
+                return;
+            }
 
             if let Some(id) = path.strip_prefix("audius:") {
                 let from_queue = queue_navigation.replace(false);

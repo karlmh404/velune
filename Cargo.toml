@@ -18,6 +18,8 @@ slint = { version = "1.19", default-features = false, features = [
     "renderer-software",
     "compat-1-2"
 ] }
+tokio = { version = "1", default-features = false, features = ["rt", "time", "net"] }
+ytmapi-rs = { version = "=0.3.4", default-features = false, features = ["simplified-queries", "native-tls"] }
 
 [build-dependencies]
 slint-build = "1.19"
@@ -28,3 +30,6 @@ lto = "thin"
 codegen-units = 1
 strip = true
 panic = "abort"
+
+[patch.crates-io]
+ytmapi-rs = { path = "vendor/ytmapi-rs" }

@@ -43,6 +43,7 @@ export component MainWindow inherits Window {
     in-out property <bool> connecting: false;
 
     callback online-search(string);
+    in-out property <int> search-category: 0;
 
     property <color> foreground: dark-mode ? #f0efed : #252525;
     property <color> secondary: dark-mode ? #a3a3a3 : #72716e;
@@ -116,7 +117,7 @@ export component MainWindow inherits Window {
 
                     Navigation {
                         icon: @image-url("icons/online.svg");
-                        label: "Online";
+                        label: "Explore";
                         selected: root.page == 3;
                         ink: root.foreground;
                         active-fill: root.selected;
@@ -482,10 +483,31 @@ export component MainWindow inherits Window {
                     spacing: 14px;
 
                     Text {
-                        text: "Explore music";
+                        text: "Explore";
                         font-size: 32px;
                         font-weight: 700;
                         color: root.foreground;
+                    }
+
+                    HorizontalLayout {
+                        height: 36px;
+                        spacing: 8px;
+                        alignment: start;
+
+                        for category[index] in ["Songs", "Albums", "Artists", "Audius"]: Action {
+                            width: 82px;
+                            label: category;
+                            ink: root.search-category == index
+                                ? root.canvas : root.foreground;
+                            fill: root.search-category == index
+                                ? root.foreground : root.hover;
+                            hover-fill: root.selected;
+
+                            clicked => {
+                                root.search-category = index;
+                                root.online-search(root.search);
+                            }
+                        }
                     }
 
                     HorizontalLayout {
@@ -533,7 +555,7 @@ export component MainWindow inherits Window {
                             }
 
                             Text {
-                                text: "Search songs or artists on Audius.";
+                                text: "Find your favorite songs, albums and artists.";
                                 color: root.secondary;
                                 horizontal-alignment: center;
                             }
