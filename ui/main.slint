@@ -1,0 +1,78 @@
+import { Button } from "std-widgets.slint";
+
+export component MainWindow inherits Window {
+    title: "Velune";
+    preferred-width: 1000px;
+    preferred-height: 640px;
+    min-width: 480px;
+    min-height: 360px;
+
+    in-out property <bool> dark-mode: false;
+
+    background: dark-mode ? #181a1f : #f7f8fa;
+
+    VerticalLayout {
+        padding: 28px;
+        spacing: 18px;
+
+        HorizontalLayout {
+            height: 44px;
+
+            Text {
+                text: "Velune";
+                font-size: 26px;
+                font-weight: 700;
+                color: dark-mode ? #f1f3f5 : #20242b;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            Button {
+                text: dark-mode ? "Light mode" : "Dark mode";
+                clicked => {
+                    root.dark-mode = !root.dark-mode;
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: dark-mode ? #30343c : #dfe3e8;
+        }
+
+        VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            spacing: 12px;
+
+            Text {
+                text: "Your music. Your space.";
+                font-size: 30px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                color: dark-mode ? #f1f3f5 : #20242b;
+            }
+
+            Text {
+                text: "Native. Lightweight. Free.";
+                font-size: 15px;
+                horizontal-alignment: center;
+                color: dark-mode ? #a0a9b5 : #727c89;
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: dark-mode ? #30343c : #dfe3e8;
+        }
+
+        Text {
+            text: "Velune 0.1.0 · Development build";
+            font-size: 12px;
+            color: dark-mode ? #a0a9b5 : #727c89;
+        }
+    }
+}
