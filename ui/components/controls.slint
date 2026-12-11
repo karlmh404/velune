@@ -9,7 +9,7 @@ export component Action inherits Rectangle {
 
     height: 38px;
     min-width: 38px;
-    border-radius: 7px;
+    border-radius: 8px;
 
     background: touch.has-hover && enabled
         ? hover-fill : fill;
@@ -31,9 +31,42 @@ export component Action inherits Rectangle {
     }
 }
 
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <color> ink;
+    in property <color> fill: transparent;
+    in property <color> hover-fill: transparent;
+    in property <bool> enabled: true;
+    in property <length> icon-size: 20px;
+
+    callback clicked();
+
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: hit.has-hover && root.enabled
+        ? root.hover-fill : root.fill;
+
+    Image {
+        source: root.icon;
+        colorize: root.ink;
+        width: root.icon-size;
+        height: root.icon-size;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        opacity: root.enabled ? 1 : 0.35;
+    }
+
+    hit := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component Navigation inherits Rectangle {
     in property <string> label;
-    in property <string> symbol;
+    in property <image> icon;
     in property <bool> selected;
     in property <color> ink;
     in property <color> active-fill;
@@ -41,8 +74,8 @@ export component Navigation inherits Rectangle {
 
     callback clicked();
 
-    height: 42px;
-    border-radius: 7px;
+    height: 44px;
+    border-radius: 9px;
 
     background: selected ? active-fill :
         hit.has-hover ? hover-fill : transparent;
@@ -52,13 +85,17 @@ export component Navigation inherits Rectangle {
         padding-right: 12px;
         spacing: 12px;
 
-        Text {
+        Rectangle {
             width: 22px;
-            text: root.symbol;
-            font-size: 17px;
-            color: root.ink;
-            vertical-alignment: center;
-            horizontal-alignment: center;
+
+            Image {
+                width: 19px;
+                height: 19px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: root.icon;
+                colorize: root.ink;
+            }
         }
 
         Text {

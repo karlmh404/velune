@@ -1,5 +1,5 @@
-import { LineEdit, Slider, ListView } from "std-widgets.slint";
-import { Action, Navigation } from "components/controls.slint";
+import { Slider, ListView } from "std-widgets.slint";
+import { Action, Navigation, IconButton } from "components/controls.slint";
 
 export struct LibraryTrack {
     title: string,
@@ -21,6 +21,9 @@ export component MainWindow inherits Window {
     in-out property <string> status: "";
     in-out property <string> elapsed: "0:00";
     in-out property <float> volume: 35;
+    in-out property <float> position: 0;
+    in-out property <float> duration-secs: 0;
+    in-out property <string> duration-label: "0:00";
     in-out property <string> music-folder: "";
     in-out property <[LibraryTrack]> tracks;
     in-out property <string> library-status: "";
@@ -29,19 +32,20 @@ export component MainWindow inherits Window {
 
     property <int> page: 0;
 
-    property <color> foreground: dark-mode ? #edf0f4 : #252932;
-    property <color> secondary: dark-mode ? #999faa : #747c89;
-    property <color> surface: dark-mode ? #202329 : #ffffff;
-    property <color> canvas: dark-mode ? #181a20 : #f7f8fa;
-    property <color> separator: dark-mode ? #30343c : #e3e6eb;
-    property <color> hover: dark-mode ? #2a2e36 : #edf0f4;
-    property <color> selected: dark-mode ? #303d4e : #e3ebf5;
-    property <color> accent: dark-mode ? #abc4e5 : #52769f;
+    property <color> foreground: dark-mode ? #f0efed : #252525;
+    property <color> secondary: dark-mode ? #a3a3a3 : #72716e;
+    property <color> surface: dark-mode ? #222326 : #ffffff;
+    property <color> canvas: dark-mode ? #18191b : #f6f5f2;
+    property <color> separator: dark-mode ? #323438 : #e5e3df;
+    property <color> hover: dark-mode ? #303134 : #eceae6;
+    property <color> selected: dark-mode ? #343d47 : #e2e7ed;
+    property <color> accent: dark-mode ? #a9bed5 : #58718c;
 
     callback open-file(string);
     callback toggle-playback();
     callback stop-playback();
     callback seek-by(int);
+    callback seek-to(float);
     callback volume-changed(float);
     callback scan-folder(string);
     callback pick-file();
@@ -59,7 +63,7 @@ export component MainWindow inherits Window {
             spacing: 0;
 
             Rectangle {
-                width: 190px;
+                width: 180px;
                 background: root.surface;
 
                 VerticalLayout {
@@ -69,22 +73,6 @@ export component MainWindow inherits Window {
                     HorizontalLayout {
                         height: 55px;
                         spacing: 10px;
-
-                        Rectangle {
-                            width: 32px;
-                            height: 32px;
-                            border-radius: 9px;
-                            background: root.foreground;
-
-                            Text {
-                                text: "V";
-                                color: root.canvas;
-                                font-size: 19px;
-                                font-weight: 700;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                        }
 
                         Text {
                             text: "Velune";
@@ -98,7 +86,7 @@ export component MainWindow inherits Window {
                     Rectangle { height: 14px; }
 
                     Navigation {
-                        symbol: "⌂";
+                        icon: @image-url("icons/home.svg");
                         label: "Home";
                         selected: root.page == 0;
                         ink: root.foreground;
@@ -108,7 +96,7 @@ export component MainWindow inherits Window {
                     }
 
                     Navigation {
-                        symbol: "♫";
+                        icon: @image-url("icons/music.svg");
                         label: "Local music";
                         selected: root.page == 1;
                         ink: root.foreground;
@@ -127,7 +115,7 @@ export component MainWindow inherits Window {
                     }
 
                     Navigation {
-                        symbol: "+";
+                        icon: @image-url("icons/plus.svg");
                         label: "Open file";
                         ink: root.foreground;
                         active-fill: root.selected;
@@ -136,7 +124,7 @@ export component MainWindow inherits Window {
                     }
 
                     Navigation {
-                        symbol: "▣";
+                        icon: @image-url("icons/folder.svg");
                         label: "Music folder";
                         ink: root.foreground;
                         active-fill: root.selected;
@@ -147,7 +135,7 @@ export component MainWindow inherits Window {
                     Rectangle { vertical-stretch: 1; }
 
                     Navigation {
-                        symbol: "⚙";
+                        icon: @image-url("icons/settings.svg");
                         label: "Settings";
                         selected: root.page == 2;
                         ink: root.foreground;
@@ -156,11 +144,7 @@ export component MainWindow inherits Window {
                         clicked => { root.page = 2; }
                     }
 
-                    Text {
-                        text: "v0.1.0";
-                        font-size: 10px;
-                        color: root.secondary;
-                    }
+
                 }
             }
 
@@ -177,20 +161,51 @@ export component MainWindow inherits Window {
                     height: 38px;
                     spacing: 12px;
 
-                    LineEdit {
-                        text <=> root.search;
-                        placeholder-text: "Search your music";
+                    Rectangle {
                         horizontal-stretch: 1;
+                        background: root.surface;
+                        border-width: 1px;
+                        border-color: root.separator;
+                        border-radius: 10px;
 
-                        edited(value) => {
-                            root.page = 1;
-                            root.search-changed(value);
+                        Image {
+                            source: @image-url("icons/search.svg");
+                            colorize: root.secondary;
+                            width: 18px;
+                            height: 18px;
+                            x: 12px;
+                            y: (parent.height - self.height) / 2;
+                        }
+
+                        input := TextInput {
+                            x: 40px;
+                            width: parent.width - 52px;
+                            height: parent.height;
+                            text <=> root.search;
+                            color: root.foreground;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                            single-line: true;
+
+                            edited => {
+                                root.page = 1;
+                                root.search-changed(self.text);
+                            }
+                        }
+
+                        if root.search == "" && !input.has-focus: Text {
+                            x: 40px;
+                            text: "Search songs";
+                            color: root.secondary;
+                            font-size: 14px;
+                            vertical-alignment: center;
                         }
                     }
 
-                    Action {
-                        width: 80px;
-                        label: root.dark-mode ? "Light" : "Dark";
+                    IconButton {
+                        icon: root.dark-mode
+                            ? @image-url("icons/sun.svg")
+                            : @image-url("icons/moon.svg");
                         ink: root.foreground;
                         hover-fill: root.hover;
 
@@ -206,14 +221,14 @@ export component MainWindow inherits Window {
 
                     Text {
                         text: root.page == 0
-                            ? "Your music" : "Local library";
-                        font-size: 28px;
+                            ? "Listen" : "Your library";
+                        font-size: 32px;
                         font-weight: 700;
                         color: root.foreground;
                     }
 
                     if root.page == 0: HorizontalLayout {
-                        height: 96px;
+                        height: 120px;
                         spacing: 12px;
 
                         Rectangle {
@@ -225,7 +240,7 @@ export component MainWindow inherits Window {
                                 spacing: 5px;
 
                                 Text {
-                                    text: "Local library";
+                                    text: "Your collection";
                                     font-size: 17px;
                                     font-weight: 600;
                                     color: root.foreground;
@@ -255,14 +270,14 @@ export component MainWindow inherits Window {
                                 spacing: 5px;
 
                                 Text {
-                                    text: "Add music";
+                                    text: "Make it yours";
                                     font-size: 17px;
                                     font-weight: 600;
                                     color: root.foreground;
                                 }
 
                                 Text {
-                                    text: "Choose your music folder";
+                                    text: "Import music from your device";
                                     font-size: 12px;
                                     color: root.secondary;
                                 }
@@ -303,10 +318,7 @@ export component MainWindow inherits Window {
 
                     Rectangle {
                         vertical-stretch: 1;
-                        background: root.surface;
-                        border-width: 1px;
-                        border-color: root.separator;
-                        border-radius: 9px;
+                        background: transparent;
                         clip: true;
 
                         if root.tracks.length == 0: VerticalLayout {
@@ -314,16 +326,19 @@ export component MainWindow inherits Window {
                             spacing: 12px;
 
                             Text {
-                                text: "♫";
-                                font-size: 38px;
-                                color: root.secondary;
+                                text: root.search == ""
+                                    ? "Start your collection"
+                                    : "No results";
+                                font-size: 24px;
+                                font-weight: 600;
+                                color: root.foreground;
                                 horizontal-alignment: center;
                             }
 
                             Text {
                                 text: root.search == ""
-                                    ? "Your library is empty"
-                                    : "No matching tracks";
+                                    ? "Add a folder to listen to your music."
+                                    : "Try searching for another song.";
                                 font-size: 16px;
                                 color: root.foreground;
                                 horizontal-alignment: center;
@@ -335,7 +350,7 @@ export component MainWindow inherits Window {
                                 height: 54px;
                                 background: root.has-track && root.file-path == track.path
                                     ? root.selected
-                                    : hit.has-hover ? root.hover : root.surface;
+                                    : hit.has-hover ? root.hover : transparent;
 
                                 HorizontalLayout {
                                     padding-left: 14px;
@@ -400,7 +415,7 @@ export component MainWindow inherits Window {
 
                     Text {
                         text: "Settings";
-                        font-size: 28px;
+                        font-size: 32px;
                         font-weight: 700;
                         color: root.foreground;
                     }
@@ -454,113 +469,169 @@ export component MainWindow inherits Window {
         }
 
         Rectangle {
-            height: 88px;
+            height: 96px;
             background: root.surface;
 
-            HorizontalLayout {
-                padding: 14px;
-                spacing: 16px;
+            Rectangle {
+                x: 18px;
+                y: 10px;
+                width: parent.width - 36px;
+                height: 54px;
 
-                Rectangle {
-                    width: 54px;
-                    height: 54px;
-                    border-radius: 8px;
-                    background: root.hover;
+                HorizontalLayout {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width / 2 - 110px;
+                    height: parent.height;
+                    alignment: start;
+                    spacing: 12px;
 
-                    Text {
-                        text: "♫";
-                        font-size: 26px;
-                        color: root.secondary;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                }
+                    Rectangle {
+                        width: 46px;
+                        height: 46px;
+                        border-radius: 6px;
+                        background: root.hover;
 
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
-                    spacing: 5px;
-
-                    Text {
-                        text: root.track-title;
-                        font-size: 14px;
-                        font-weight: 600;
-                        color: root.foreground;
-                        overflow: elide;
+                        Image {
+                            source: @image-url("icons/music.svg");
+                            colorize: root.secondary;
+                            width: 23px;
+                            height: 23px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
                     }
 
-                    Text {
-                        text: root.status;
-                        font-size: 11px;
-                        color: root.secondary;
-                        overflow: elide;
-                    }
-                }
-
-                VerticalLayout {
-                    width: 230px;
-                    alignment: center;
-                    spacing: 3px;
-
-                    HorizontalLayout {
+                    VerticalLayout {
+                        horizontal-stretch: 1;
                         alignment: center;
-                        spacing: 6px;
+                        spacing: 4px;
 
-                        Action {
-                            width: 40px;
-                            label: "-10s";
-                            enabled: root.has-track;
-                            ink: root.foreground;
-                            hover-fill: root.hover;
-                            clicked => { root.seek-by(-10); }
+                        Text {
+                            text: root.track-title;
+                            font-size: 14px;
+                            font-weight: 600;
+                            color: root.foreground;
+                            overflow: elide;
                         }
 
-                        Action {
-                            width: 48px;
-                            label: root.playing ? "Ⅱ" : "▶";
-                            enabled: root.has-track;
-                            ink: root.canvas;
-                            fill: root.foreground;
-                            hover-fill: root.accent;
-                            clicked => { root.toggle-playback(); }
+                        Text {
+                            text: root.status;
+                            font-size: 12px;
+                            color: root.secondary;
+                            overflow: elide;
                         }
+                    }
+                }
 
-                        Action {
-                            width: 40px;
-                            label: "+10s";
-                            enabled: root.has-track;
-                            ink: root.foreground;
-                            hover-fill: root.hover;
-                            clicked => { root.seek-by(10); }
-                        }
+                HorizontalLayout {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 148px;
+                    height: 44px;
+                    alignment: center;
+                    spacing: 10px;
 
-                        Action {
-                            width: 36px;
-                            label: "■";
-                            enabled: root.has-track;
-                            ink: root.secondary;
-                            hover-fill: root.hover;
-                            clicked => { root.stop-playback(); }
+                    IconButton {
+                        icon: @image-url("icons/back.svg");
+                        ink: root.foreground;
+                        hover-fill: root.hover;
+                        enabled: root.has-track;
+                        clicked => { root.seek-by(-10); }
+                    }
+
+                    IconButton {
+                        width: 44px;
+                        height: 44px;
+                        border-radius: 22px;
+                        icon: root.playing
+                            ? @image-url("icons/pause.svg")
+                            : @image-url("icons/play.svg");
+                        ink: root.canvas;
+                        fill: root.foreground;
+                        hover-fill: root.accent;
+                        enabled: root.has-track;
+                        clicked => {
+                            root.toggle-playback();
                         }
                     }
 
-                    Text {
-                        text: root.elapsed;
-                        font-size: 11px;
-                        color: root.secondary;
-                        horizontal-alignment: center;
+                    IconButton {
+                        icon: @image-url("icons/next.svg");
+                        ink: root.foreground;
+                        hover-fill: root.hover;
+                        enabled: root.has-track;
+                        clicked => { root.seek-by(10); }
                     }
+                }
+
+                HorizontalLayout {
+                    x: parent.width - self.width;
+                    width: 140px;
+                    height: parent.height;
+                    spacing: 8px;
+
+                    Rectangle {
+                        width: 20px;
+
+                        Image {
+                            source: @image-url("icons/volume.svg");
+                            colorize: root.secondary;
+                            width: 18px;
+                            height: 18px;
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
+
+                    Slider {
+                        horizontal-stretch: 1;
+                        minimum: 0;
+                        maximum: 100;
+                        value <=> root.volume;
+
+                        changed(value) => {
+                            root.volume-changed(value);
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                x: 18px;
+                y: 68px;
+                width: parent.width - 36px;
+                height: 20px;
+                spacing: 10px;
+
+                Text {
+                    width: 34px;
+                    text: root.elapsed;
+                    font-size: 11px;
+                    color: root.secondary;
+                    vertical-alignment: center;
                 }
 
                 Slider {
-                    width: 95px;
+                    horizontal-stretch: 1;
                     minimum: 0;
-                    maximum: 100;
-                    value <=> root.volume;
+                    maximum: root.duration-secs > 0
+                        ? root.duration-secs : 1;
+                    value: root.position;
+                    enabled: root.has-track
+                        && root.duration-secs > 0;
 
-                    changed(value) => {
-                        root.volume-changed(value);
+                    released(value) => {
+                        root.seek-to(value);
                     }
+                }
+
+                Text {
+                    width: 34px;
+                    text: root.duration-label;
+                    font-size: 11px;
+                    color: root.secondary;
+                    vertical-alignment: center;
+                    horizontal-alignment: right;
                 }
             }
         }
