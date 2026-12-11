@@ -6,6 +6,7 @@ description = "A lightweight native Linux music player"
 authors = ["Karl Mehanna"]
 
 [dependencies]
+curl = "0.4.51"
 slint = { version = "1.19", default-features = false, features = [
     "std",
     "backend-winit-wayland",
