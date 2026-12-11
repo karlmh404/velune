@@ -7,7 +7,10 @@ fn local_provider_is_available() {
 
 #[test]
 fn youtube_requires_configuration() {
-    assert!(!YouTubeProvider.available());
+    assert_eq!(
+        YouTubeProvider.available(),
+        std::env::var("VELUNE_YOUTUBE_KEY").is_ok_and(|key| !key.trim().is_empty())
+    );
 }
 
 #[test]
