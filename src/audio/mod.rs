@@ -1,3 +1,4 @@
+pub mod prefetch;
 pub mod queue;
 pub mod stream;
 use rodio::Source;
@@ -38,7 +39,7 @@ impl Player {
     }
 
     pub fn play_url(&self, url: &str) -> Result<(), Box<dyn Error>> {
-        let stream = stream::Stream::open(url)?;
+        let stream = prefetch::Reader::open(url)?;
         let length = stream.len();
 
         let source = Decoder::builder()
