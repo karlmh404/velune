@@ -215,6 +215,77 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    let settings = velune::app::Settings::load();
+
+    app.set_dark_mode(settings.dark_mode);
+
+    if !settings.music_folder.is_empty() {
+        app.set_music_folder(settings.music_folder.into());
+    }
+
+    {
+        let ui = app.as_weak();
+
+        app.on_theme_changed(move || {
+            if let Some(app) = ui.upgrade() {
+                save_settings(&app);
+            }
+        });
+    }
+
+    {
+        let ui = app.as_weak();
+
+        app.on_pick_file(move || {
+            let ui = ui.clone();
+
+            std::thread::spawn(move || {
+                let result = velune::system::pick_music(false);
+
+                let _ = ui.upgrade_in_event_loop(move |app| match result {
+                    Ok(Some(path)) => {
+                        let path = path.to_string_lossy();
+                        app.set_file_path(path.as_ref().into());
+                        app.invoke_open_file(path.as_ref().into());
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        app.set_status(error.to_string().into());
+                    }
+                });
+            });
+        });
+    }
+
+    {
+        let ui = app.as_weak();
+
+        app.on_pick_folder(move || {
+            let ui = ui.clone();
+
+            std::thread::spawn(move || {
+                let result = velune::system::pick_music(true);
+
+                let _ = ui.upgrade_in_event_loop(move |app| match result {
+                    Ok(Some(path)) => {
+                        let folder = path.to_string_lossy();
+                        app.set_music_folder(folder.as_ref().into());
+                        save_settings(&app);
+                        app.invoke_scan_folder(folder.as_ref().into());
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        app.set_library_status(error.to_string().into());
+                    }
+                });
+            });
+        });
+    }
+
+    if Path::new(app.get_music_folder().as_str()).is_dir() {
+        app.invoke_scan_folder(app.get_music_folder());
+    }
+
     if let Some(path) = std::env::args().nth(1) {
         app.set_file_path(path.clone().into());
         app.invoke_open_file(path.into());
@@ -259,4 +330,15 @@ fn start_timer(timer: &Rc<Timer>, player: &Rc<RefCell<Option<Player>>>, app: &Ma
             }
         }
     });
+}
+
+fn save_settings(app: &MainWindow) {
+    let settings = velune::app::Settings {
+        dark_mode: app.get_dark_mode(),
+        music_folder: app.get_music_folder().to_string(),
+    };
+
+    if let Err(error) = settings.save() {
+        app.set_status(error.to_string().into());
+    }
 }

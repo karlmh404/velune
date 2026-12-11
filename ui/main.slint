@@ -1,4 +1,4 @@
-import { Button, LineEdit, Slider, ListView } from "std-widgets.slint";
+import { Button, Slider, ListView } from "std-widgets.slint";
 
 export struct LibraryTrack {
     title: string,
@@ -32,6 +32,9 @@ export component MainWindow inherits Window {
     in-out property <string> library-status: "";
     in-out property <bool> scanning: false;
 
+    callback pick-file();
+    callback pick-folder();
+    callback theme-changed();
     callback scan-folder(string);
     callback open-file(string);
     callback toggle-playback();
@@ -65,6 +68,7 @@ export component MainWindow inherits Window {
                 text: root.dark-mode ? "Light" : "Dark";
                 clicked => {
                     root.dark-mode = !root.dark-mode;
+                    root.theme-changed();
                 }
             }
         }
@@ -136,49 +140,40 @@ export component MainWindow inherits Window {
                 }
 
                 Text {
-                    text: "Open an audio file to start listening.";
+                    text: "Your local library";
                     font-size: 14px;
                     color: root.secondary;
                 }
 
                 HorizontalLayout {
-                    spacing: 8px;
                     height: 38px;
-
-                    LineEdit {
-                        text <=> root.file-path;
-                        placeholder-text: "/home/user/Music/song.mp3";
-                        horizontal-stretch: 1;
-
-                        accepted => {
-                            root.open-file(root.file-path);
-                        }
-                    }
+                    spacing: 10px;
 
                     Button {
-                        text: "Open";
+                        text: "Open file";
                         clicked => {
-                            root.open-file(root.file-path);
+                            root.pick-file();
                         }
-                    }
-                }
-
-                HorizontalLayout {
-                    height: 38px;
-                    spacing: 8px;
-
-                    LineEdit {
-                        text <=> root.music-folder;
-                        placeholder-text: "Music folder";
-                        horizontal-stretch: 1;
                     }
 
                     Button {
-                        text: root.scanning ? "Scanning..." : "Scan folder";
+                        text: "Choose folder";
+                        enabled: !root.scanning;
+                        clicked => {
+                            root.pick-folder();
+                        }
+                    }
+
+                    Button {
+                        text: root.scanning ? "Scanning..." : "Refresh";
                         enabled: !root.scanning;
                         clicked => {
                             root.scan-folder(root.music-folder);
                         }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
                     }
                 }
 
