@@ -1,1 +1,70 @@
+use rodio::{Decoder, OutputStream, OutputStreamBuilder, Sink};
+use std::error::Error;
+use std::fs::File;
+use std::path::Path;
+use std::time::Duration;
 
+pub struct Player {
+    _stream: OutputStream,
+    sink: Sink,
+}
+
+impl Player {
+    pub fn new() -> Result<Self, Box<dyn Error>> {
+        let stream = OutputStreamBuilder::open_default_stream()?;
+        let sink = Sink::connect_new(stream.mixer());
+
+        Ok(Self {
+            _stream: stream,
+            sink,
+        })
+    }
+
+    pub fn play(&self, path: impl AsRef<Path>) -> Result<(), Box<dyn Error>> {
+        let file = File::open(path)?;
+        let source = Decoder::try_from(file)?;
+
+        self.sink.clear();
+        self.sink.append(source);
+        self.sink.play();
+
+        Ok(())
+    }
+
+    pub fn pause(&self) {
+        self.sink.pause();
+    }
+
+    pub fn resume(&self) {
+        self.sink.play();
+    }
+
+    pub fn stop(&self) {
+        self.sink.stop();
+    }
+
+    pub fn volume(&self, value: f32) {
+        self.sink.set_volume(value.clamp(0.0, 1.0));
+    }
+
+    pub fn position(&self) -> Duration {
+        self.sink.get_pos()
+    }
+
+    pub fn seek(&self, position: Duration) -> Result<(), Box<dyn Error>> {
+        self.sink.try_seek(position)?;
+        Ok(())
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.sink.is_paused()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.sink.empty()
+    }
+
+    pub fn wait(&self) {
+        self.sink.sleep_until_end();
+    }
+}

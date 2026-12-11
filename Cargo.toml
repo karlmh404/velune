@@ -7,6 +7,7 @@ authors = ["Karl Mehanna"]
 
 [dependencies]
 curl = "0.4.51"
+rodio = { version = "0.21.1", default-features = false, features = ["playback", "symphonia-mp3", "symphonia-flac", "symphonia-vorbis", "symphonia-wav", "symphonia-aac", "symphonia-isomp4", "symphonia-pcm"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 slint = { version = "1.19", default-features = false, features = [
