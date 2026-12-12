@@ -43,6 +43,7 @@ export component MainWindow inherits Window {
     in-out property <bool> connecting: false;
 
     callback online-search(string);
+    callback resolved-stream(string, string, string, string);
     in-out property <int> search-category: 0;
 
     property <color> foreground: dark-mode ? #f0efed : #252525;

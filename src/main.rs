@@ -165,6 +165,54 @@ fn main() -> Result<(), slint::PlatformError> {
 
             let path = path.trim();
 
+            if let Some(id) = path.strip_prefix("ytm:song:")
+                && velune::providers::resolver::authorized(id)
+            {
+                if app.get_connecting() {
+                    return;
+                }
+
+                let selected = app
+                    .get_online_tracks()
+                    .iter()
+                    .find(|row| row.path.as_str() == path);
+
+                if let Some(track) = selected {
+                    app.set_connecting(true);
+                    app.set_online_status("Connecting...".into());
+
+                    let id = id.to_owned();
+                    let path = path.to_owned();
+                    let title = track.title.to_string();
+                    let artist = track.artist.to_string();
+                    let ui = app.as_weak();
+
+                    std::thread::spawn(move || {
+                        let result = velune::providers::resolver::resolve(&id);
+
+                        let _ = ui.upgrade_in_event_loop(move |app| {
+                            app.set_connecting(false);
+
+                            match result {
+                                Ok(url) => {
+                                    app.invoke_resolved_stream(
+                                        url.into(),
+                                        path.into(),
+                                        title.into(),
+                                        artist.into(),
+                                    );
+                                }
+                                Err(error) => {
+                                    app.set_online_status(error.to_string().into());
+                                }
+                            }
+                        });
+                    });
+                }
+
+                return;
+            }
+
             if let Some(item) = path.strip_prefix("ytm:") {
                 if let Some((kind, id)) = item.split_once(':') {
                     if id.is_empty()
@@ -530,6 +578,64 @@ fn main() -> Result<(), slint::PlatformError> {
                 navigation.set(true);
                 app.invoke_open_file(path.to_string_lossy().as_ref().into());
                 navigation.set(false);
+            }
+        });
+    }
+
+    {
+        let player = player.clone();
+        let timer = timer.clone();
+        let queue = queue.clone();
+        let ui = app.as_weak();
+
+        app.on_resolved_stream(move |url, path, title, artist| {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+
+            let result = (|| {
+                let mut state = player.borrow_mut();
+
+                if let Some(current) = state.as_ref() {
+                    current.play_url(url.as_str())?;
+                } else {
+                    let next = Player::new()?;
+                    next.volume(app.get_volume() / 100.0);
+                    next.play_url(url.as_str())?;
+                    *state = Some(next);
+                }
+
+                Ok::<Duration, Box<dyn std::error::Error>>(
+                    state
+                        .as_ref()
+                        .and_then(Player::duration)
+                        .unwrap_or_default(),
+                )
+            })();
+
+            match result {
+                Ok(duration) => {
+                    queue.borrow_mut().clear();
+
+                    app.set_file_path(path);
+                    app.set_track_title(title);
+                    app.set_track_artist(artist);
+                    app.set_has_cover(false);
+                    app.set_track_cover(slint::Image::default());
+                    app.set_position(0.0);
+                    app.set_elapsed("0:00".into());
+                    app.set_duration_secs(duration.as_secs_f32());
+                    app.set_duration_label(format_time(duration).into());
+                    app.set_has_track(true);
+                    app.set_playing(true);
+                    app.set_status("Playing".into());
+                    app.set_online_status("YouTube Music".into());
+
+                    start_timer(&timer, &player, &app);
+                }
+                Err(error) => {
+                    app.set_online_status(error.to_string().into());
+                }
             }
         });
     }

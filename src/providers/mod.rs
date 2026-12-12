@@ -1,6 +1,7 @@
 pub mod audius;
 pub mod catalog;
 pub mod local;
+pub mod resolver;
 pub mod youtube;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
