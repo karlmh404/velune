@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy — Velune</title>
+<link rel="icon" href="logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav>
+<strong>Velune</strong>
+<a href="index.html">Home</a>
+<a href="privacy.html">Privacy</a>
+<a href="terms.html">Terms</a>
+<a href="https://github.com/karlmh404/velune">GitHub</a>
+</nav>
+
+<article>
+<h1>Privacy policy</h1>
+<p>Effective date: December 12, 2026</p>
+
+<h2>1. About Velune</h2>
+<p>Velune is a desktop music application developed by
+Karl Mehanna. This policy explains how the application
+handles personal information and Google user data.</p>
+
+<h2>2. Google account access</h2>
+<p>Velune's optional Google integration requests read-only
+access through the YouTube Data API using the
+youtube.readonly OAuth scope.</p>
+<p>The integration retrieves playlists, playlist titles,
+video identifiers, track titles, channel information,
+and available duration information, including liked videos,
+to display imported collections in the application.</p>
+<p>Authentication takes place in the user's browser.
+Velune does not request or store Google account passwords.</p>
+
+<h2>3. Use of information</h2>
+<p>Google user data is used to retrieve, organize and
+display the user's imported music collection.
+Velune does not use this information for advertising,
+profiling, sale to third parties or AI model training.</p>
+<p>The current implementation does not upload imported
+collections to a developer-operated server.</p>
+
+<h2>4. Local storage and security</h2>
+<p>OAuth tokens and imported playlists are stored locally
+on the user's device. On a standard Linux installation,
+these files are located in ~/.config/velune/.</p>
+<p>OAuth credential files are written with restricted
+filesystem permissions. Users should protect access
+to their device and local account.</p>
+
+<h2>5. Third-party services</h2>
+<p>Velune communicates with Google, YouTube and other
+supported music providers when retrieving information
+or accessing supported content. These services may process
+network requests in accordance with their own policies.</p>
+<p>Google's privacy policy is available at
+<a href="https://policies.google.com/privacy">
+policies.google.com/privacy</a>.</p>
+
+<h2>6. Retention and deletion</h2>
+<p>Imported collections remain stored locally until they
+are replaced by synchronization or deleted by the user.</p>
+<p>Users can revoke Velune's Google access at
+<a href="https://myaccount.google.com/permissions">
+Google account permissions</a>.</p>
+<p>To remove locally stored authentication information,
+delete google-token.json from ~/.config/velune/.
+Imported Google playlists can be removed from the
+application, or from the local playlists.json file while
+the application is closed. Deleting the token alone does
+not delete previously imported collections.</p>
+
+<h2>7. Google API data</h2>
+<p>Velune's use of Google user data is limited to the
+functionality described in this policy and is subject to the
+<a href="https://developers.google.com/terms/api-services-user-data-policy">
+Google API Services User Data Policy</a>, including
+applicable Limited Use requirements.</p>
+
+<h2>8. Contact and privacy requests</h2>
+<p>For questions, access requests or deletion assistance,
+contact <a href="mailto:karlomehanna@gmail.com">
+karlomehanna@gmail.com</a>.</p>
+
+<h2>9. Changes</h2>
+<p>This policy may be updated when application functionality
+or data handling practices change.</p>
+</article>
+
+<footer>
+<p>Velune · Developed by Karl Mehanna</p>
+<a href="privacy.html">Privacy policy</a>
+<a href="terms.html">Terms of service</a>
+<a href="mailto:karlomehanna@gmail.com">Contact</a>
+</footer>
+</main>
+</body>
+</html>

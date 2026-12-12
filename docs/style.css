@@ -1,0 +1,94 @@
+
+:root {
+    color-scheme: light dark;
+    --bg: #f7f7f3;
+    --ink: #222320;
+    --muted: #777873;
+    --accent: #697b61;
+    --surface: #ffffff;
+    --border: #e3e7df;
+}
+* { box-sizing: border-box; }
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.7 system-ui, sans-serif;
+}
+main {
+    max-width: 860px;
+    margin: auto;
+    padding: 48px 24px;
+}
+nav {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    flex-wrap: wrap;
+    margin-bottom: 65px;
+}
+nav strong { margin-right: auto; }
+a { color: var(--accent); }
+nav a { text-decoration: none; }
+.hero {
+    text-align: center;
+    padding: 32px 0 56px;
+}
+.logo { width: 110px; height: 110px; }
+h1 {
+    font-size: clamp(42px, 8vw, 72px);
+    line-height: 1.1;
+    letter-spacing: -3px;
+    margin: 22px 0;
+}
+h2 { margin-top: 32px; }
+.subtitle {
+    color: var(--muted);
+    font-size: 19px;
+    max-width: 580px;
+    margin: 0 auto 30px;
+}
+.button {
+    display: inline-block;
+    background: var(--accent);
+    color: white;
+    padding: 11px 22px;
+    border-radius: 9px;
+    text-decoration: none;
+    font-weight: 600;
+    margin: 5px;
+}
+.features {
+    display: grid;
+    grid-template-columns:
+        repeat(auto-fit, minmax(210px, 1fr));
+    gap: 14px;
+}
+.feature {
+    padding: 24px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+}
+.feature h3 { margin-top: 0; }
+.feature p { color: var(--muted); margin-bottom: 0; }
+footer {
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+    padding-top: 24px;
+    color: var(--muted);
+    font-size: 13px;
+}
+footer a { margin-right: 15px; }
+article h1 { font-size: 42px; letter-spacing: -1px; }
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #171816;
+        --ink: #f2f1ee;
+        --muted: #a5a6a1;
+        --accent: #b8c5ae;
+        --surface: #20211f;
+        --border: #363a33;
+    }
+    .button { color: #171816; }
+}
