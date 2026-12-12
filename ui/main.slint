@@ -1029,9 +1029,7 @@ export component MainWindow inherits Window {
                         spacing: 4px;
 
                         Text {
-                            text: root.connecting
-                                ? root.pending-title
-                                : root.track-title;
+                            text: root.track-title;
                             font-size: 14px;
                             font-weight: 600;
                             color: root.foreground;

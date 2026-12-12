@@ -25,10 +25,13 @@ export component SongRow inherits Rectangle {
     height: 66px;
     border-radius: 8px;
 
-    background: root.active || root.loading
+    background: root.active
         ? root.selected-fill
-        : body-hit.has-hover
+        : root.loading || body-hit.has-hover
             ? root.hover-fill : transparent;
+
+    border-width: root.loading ? 1px : 0px;
+    border-color: root.accent;
 
     HorizontalLayout {
         padding-left: 12px;

@@ -175,7 +175,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
             if let Some(path) = next {
                 if let Some(id) = path.to_string_lossy().strip_prefix("ytm:song:") {
-                    velune::providers::resolver::prefetch(id.to_owned());
+                    velune::audio::prepared::prepare(id.to_owned());
                 }
             }
         });
@@ -887,6 +887,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let playback_generation = playback_generation.clone();
 
         app.on_stop_playback(move || {
+            velune::audio::prepared::invalidate();
             playback_generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 
             if let Some(app) = ui.upgrade() {
@@ -989,6 +990,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let queue = queue.clone();
 
         app.on_shuffle_changed(move |enabled| {
+            velune::audio::prepared::invalidate();
             queue.borrow_mut().set_shuffle(enabled);
         });
     }
@@ -997,6 +999,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let queue = queue.clone();
 
         app.on_repeat_changed(move |enabled| {
+            velune::audio::prepared::invalidate();
             queue.borrow_mut().set_repeat(enabled);
         });
     }
@@ -1072,8 +1075,16 @@ fn main() -> Result<(), slint::PlatformError> {
 
             let worker_generation = generation.clone();
 
+            let prepared_id = path.as_str().strip_prefix("ytm:song:").map(str::to_owned);
+
             std::thread::spawn(move || {
-                let result = Player::prepare_url(url.as_str()).map_err(|error| error.to_string());
+                let result = prepared_id
+                    .as_deref()
+                    .and_then(velune::audio::prepared::take)
+                    .map(Ok)
+                    .unwrap_or_else(|| {
+                        Player::prepare_url(url.as_str()).map_err(|error| error.to_string())
+                    });
 
                 if worker_generation.load(std::sync::atomic::Ordering::Relaxed) == request {
                     let _ = sender.send(result);
@@ -1639,6 +1650,6 @@ fn warm_idle_track(app: &MainWindow, model: slint::ModelRc<LibraryTrack>) {
             .filter(|id| velune::providers::resolver::valid_id(id))
             .map(str::to_owned)
     }) {
-        velune::providers::resolver::prefetch(id);
+        velune::audio::prepared::prepare(id);
     }
 }

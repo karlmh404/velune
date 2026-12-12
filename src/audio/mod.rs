@@ -1,4 +1,5 @@
 pub mod prefetch;
+pub mod prepared;
 pub mod queue;
 pub mod stream;
 use rodio::Source;
