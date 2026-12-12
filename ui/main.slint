@@ -70,6 +70,7 @@ export component MainWindow inherits Window {
 
     callback toggle-favorite(string);
     callback select-track(string);
+    callback cancel-pending();
     callback prepare-next();
     in-out property <[bool]> online-favorite-flags;
     in-out property <[bool]> recent-favorite-flags;
@@ -1083,9 +1084,7 @@ export component MainWindow inherits Window {
                         width: 44px;
                         height: 44px;
                         border-radius: 22px;
-                        icon: root.connecting
-                            ? @image-url("icons/stop.svg")
-                            : root.playing
+                        icon: root.playing
                             ? @image-url("icons/pause.svg")
                             : @image-url("icons/play.svg");
                         ink: root.canvas;
@@ -1093,10 +1092,10 @@ export component MainWindow inherits Window {
                         hover-fill: root.accent;
                         enabled: root.has-track || root.connecting;
                         clicked => {
-                            if root.connecting {
-                                root.stop-playback();
-                            } else {
+                            if root.has-track {
                                 root.toggle-playback();
+                            } else if root.connecting {
+                                root.cancel-pending();
                             }
                         }
                     }
@@ -1144,6 +1143,7 @@ export component MainWindow inherits Window {
                         accent: root.accent;
                         track-color: root.selected;
                         horizontal-stretch: 1;
+                        height: 40px;
                         minimum: 0;
                         maximum: 100;
                         value <=> root.volume;

@@ -25,11 +25,11 @@ fn main() -> Result<(), slint::PlatformError> {
             };
 
             if app.get_connecting() && app.get_pending_path() == path {
-                app.invoke_stop_playback();
+                app.invoke_cancel_pending();
                 return;
             }
 
-            if !app.get_connecting() && app.get_has_track() && app.get_file_path() == path {
+            if true && app.get_has_track() && app.get_file_path() == path {
                 app.invoke_toggle_playback();
                 return;
             }
@@ -164,6 +164,35 @@ fn main() -> Result<(), slint::PlatformError> {
     let player = Rc::new(RefCell::new(None::<Player>));
     let timer = Rc::new(Timer::default());
     let playback_generation = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+
+    {
+        let generation = playback_generation.clone();
+        let ui = app.as_weak();
+
+        app.on_cancel_pending(move || {
+            generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+
+            velune::audio::prepared::invalidate();
+
+            if let Some(app) = ui.upgrade() {
+                app.set_connecting(false);
+                app.set_pending_path("".into());
+                app.set_pending_title("".into());
+                app.set_playback_error("".into());
+
+                app.set_status(
+                    if app.get_playing() {
+                        "Playing"
+                    } else if app.get_has_track() {
+                        "Paused"
+                    } else {
+                        "Stopped"
+                    }
+                    .into(),
+                );
+            }
+        });
+    }
 
     let queue = Rc::new(RefCell::new(Queue::default()));
 
