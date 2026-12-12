@@ -15,6 +15,49 @@ fn format_time(position: Duration) -> String {
 
 fn main() -> Result<(), slint::PlatformError> {
     let app = MainWindow::new()?;
+
+    let favorites = Rc::new(RefCell::new(velune::library::favorites::Favorites::load()));
+
+    refresh_favorites(&app, &favorites.borrow());
+
+    {
+        let favorites = favorites.clone();
+        let ui = app.as_weak();
+
+        app.on_toggle_favorite(move |path| {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+
+            let track = app
+                .get_online_tracks()
+                .iter()
+                .chain(app.get_tracks().iter())
+                .chain(app.get_favorite_tracks().iter())
+                .find(|row| row.path == path);
+
+            let Some(track) = track else {
+                return;
+            };
+
+            let mut favorites = favorites.borrow_mut();
+
+            favorites.toggle(velune::library::favorites::Favorite {
+                path: track.path.to_string(),
+                title: track.title.to_string(),
+                artist: track.artist.to_string(),
+                album: track.album.to_string(),
+                duration: track.duration.to_string(),
+            });
+
+            if let Err(error) = favorites.save() {
+                app.set_status(error.to_string().into());
+            }
+
+            refresh_favorites(&app, &favorites);
+        });
+    }
+
     let player = Rc::new(RefCell::new(None::<Player>));
     let timer = Rc::new(Timer::default());
     let playback_generation = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
@@ -446,15 +489,19 @@ fn main() -> Result<(), slint::PlatformError> {
                 let rows = if from_queue {
                     online_queue.borrow().clone()
                 } else {
-                    app.get_online_tracks()
-                        .iter()
-                        .filter(|row| {
-                            row.path
-                                .as_str()
-                                .strip_prefix("ytm:song:")
-                                .is_some_and(velune::providers::resolver::authorized)
-                        })
-                        .collect::<Vec<_>>()
+                    (if app.get_page() == 4 {
+                        app.get_favorite_tracks()
+                    } else {
+                        app.get_online_tracks()
+                    })
+                    .iter()
+                    .filter(|row| {
+                        row.path
+                            .as_str()
+                            .strip_prefix("ytm:song:")
+                            .is_some_and(velune::providers::resolver::authorized)
+                    })
+                    .collect::<Vec<_>>()
                 };
 
                 let selected = rows.iter().find(|row| row.path.as_str() == path).cloned();
@@ -538,7 +585,13 @@ fn main() -> Result<(), slint::PlatformError> {
                 let rows = if from_queue {
                     online_queue.borrow().clone()
                 } else {
-                    app.get_online_tracks().iter().collect::<Vec<_>>()
+                    (if app.get_page() == 4 {
+                        app.get_favorite_tracks()
+                    } else {
+                        app.get_online_tracks()
+                    })
+                    .iter()
+                    .collect::<Vec<_>>()
                 };
 
                 let Some(track) = rows
@@ -1282,4 +1335,33 @@ fn load_online_artwork(
             });
         }
     });
+}
+
+fn refresh_favorites(app: &MainWindow, favorites: &velune::library::favorites::Favorites) {
+    let rows = favorites
+        .items
+        .iter()
+        .map(|item| {
+            let playable = if let Some(id) = item.path.strip_prefix("ytm:song:") {
+                velune::providers::resolver::authorized(id)
+            } else {
+                item.path.starts_with("audius:") || Path::new(&item.path).is_file()
+            };
+
+            LibraryTrack {
+                path: item.path.as_str().into(),
+                title: item.title.as_str().into(),
+                artist: item.artist.as_str().into(),
+                album: item.album.as_str().into(),
+                duration: item.duration.as_str().into(),
+                artwork: slint::Image::default(),
+                has_artwork: false,
+                playable,
+            }
+        })
+        .collect::<Vec<_>>();
+
+    app.set_favorite_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
+
+    app.set_favorite_count(favorites.items.len() as i32);
 }

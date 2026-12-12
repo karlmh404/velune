@@ -46,6 +46,11 @@ export component MainWindow inherits Window {
     in-out property <bool> connecting: false;
 
     callback online-search(string);
+
+    callback toggle-favorite(string);
+    in-out property <[LibraryTrack]> favorite-tracks;
+    in-out property <int> favorite-count: 0;
+
     callback browse-catalog(string);
     callback catalog-back();
 
@@ -161,6 +166,16 @@ export component MainWindow inherits Window {
                     }
 
                     Navigation {
+                        icon: @image-url("icons/heart.svg");
+                        label: "Favorites";
+                        selected: root.page == 4;
+                        ink: root.foreground;
+                        active-fill: root.selected;
+                        hover-fill: root.hover;
+                        clicked => { root.page = 4; }
+                    }
+
+                    Navigation {
                         icon: @image-url("icons/plus.svg");
                         label: "Open file";
                         ink: root.foreground;
@@ -272,7 +287,7 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                if root.page != 2 && root.page != 3: VerticalLayout {
+                if root.page == 0 || root.page == 1: VerticalLayout {
                     spacing: 14px;
 
                     Text {
@@ -750,7 +765,7 @@ export component MainWindow inherits Window {
                                     }
 
                                     Text {
-                                        width: 45px;
+                                        width: 85px;
                                         text: track.duration;
                                         color: root.secondary;
                                         font-size: 12px;
@@ -777,8 +792,186 @@ export component MainWindow inherits Window {
                                 }
 
                                 online-hit := TouchArea {
+                                    width: parent.width - 92px;
                                     enabled: !root.connecting && !root.catalog-loading;
                                     mouse-cursor: pointer;
+                                    clicked => {
+                                        root.open-file(track.path);
+                                    }
+                                }
+
+                                if root.search-category == 0
+                                    || root.search-category == 3
+                                    || root.catalog-open: IconButton {
+                                    x: parent.width - 112px;
+                                    y: (parent.height - self.height) / 2;
+                                    width: 36px;
+                                    icon: @image-url("icons/heart.svg");
+                                    ink: root.secondary;
+                                    hover-fill: root.selected;
+                                    clicked => {
+                                        root.toggle-favorite(track.path);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+
+                if root.page == 4: VerticalLayout {
+                    spacing: 16px;
+
+                    HorizontalLayout {
+                        height: 110px;
+                        spacing: 20px;
+
+                        Rectangle {
+                            width: 110px;
+                            height: 110px;
+                            border-radius: 12px;
+                            background: root.selected;
+
+                            Image {
+                                source: @image-url("icons/heart-filled.svg");
+                                colorize: root.accent;
+                                width: 48px;
+                                height: 48px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 8px;
+
+                            Text {
+                                text: "Your collection";
+                                color: root.secondary;
+                                font-size: 13px;
+                            }
+
+                            Text {
+                                text: "Favorites";
+                                color: root.foreground;
+                                font-size: 32px;
+                                font-weight: 700;
+                            }
+
+                            Text {
+                                text: "\{root.favorite-count} saved tracks";
+                                color: root.secondary;
+                                font-size: 13px;
+                            }
+                        }
+                    }
+
+                    if root.favorite-count == 0: VerticalLayout {
+                        alignment: center;
+                        spacing: 12px;
+
+                        Text {
+                            text: "Keep the music you love";
+                            font-size: 23px;
+                            font-weight: 600;
+                            color: root.foreground;
+                            horizontal-alignment: center;
+                        }
+
+                        Text {
+                            text: "Tap a heart to save a song here.";
+                            color: root.secondary;
+                            horizontal-alignment: center;
+                        }
+
+                        Action {
+                            label: "Explore music";
+                            ink: root.foreground;
+                            fill: root.hover;
+                            hover-fill: root.selected;
+                            clicked => { root.page = 3; }
+                        }
+                    }
+
+                    if root.favorite-count > 0: ListView {
+                        for track[i] in root.favorite-tracks: Rectangle {
+                            height: 64px;
+                            border-radius: 8px;
+                            background: favorite-hit.has-hover
+                                ? root.hover : transparent;
+
+                            favorite-hit := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.open-file(track.path);
+                                }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 30px;
+                                spacing: 12px;
+
+                                Rectangle {
+                                    width: 44px;
+                                    height: 44px;
+                                    border-radius: 6px;
+                                    background: root.selected;
+
+                                    Image {
+                                        source: @image-url("icons/music.svg");
+                                        colorize: root.secondary;
+                                        width: 22px;
+                                        height: 22px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+
+                                    Text {
+                                        text: track.title;
+                                        color: root.foreground;
+                                        font-size: 14px;
+                                        font-weight: 500;
+                                        overflow: elide;
+                                    }
+
+                                    Text {
+                                        text: track.artist;
+                                        color: root.secondary;
+                                        font-size: 12px;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                Text {
+                                    width: 45px;
+                                    text: track.duration;
+                                    color: root.secondary;
+                                    vertical-alignment: center;
+                                    font-size: 12px;
+                                }
+
+                                IconButton {
+                                    icon: @image-url("icons/heart-filled.svg");
+                                    ink: root.accent;
+                                    hover-fill: root.selected;
+                                    clicked => {
+                                        root.toggle-favorite(track.path);
+                                    }
+                                }
+
+                                IconButton {
+                                    icon: @image-url("icons/play.svg");
+                                    ink: root.foreground;
+                                    enabled: track.playable;
+                                    hover-fill: root.selected;
                                     clicked => {
                                         root.open-file(track.path);
                                     }
