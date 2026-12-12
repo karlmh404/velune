@@ -14,7 +14,39 @@ static STREAM_CACHE: std::sync::OnceLock<
     std::sync::Mutex<std::collections::HashMap<String, CachedStream>>,
 > = std::sync::OnceLock::new();
 
+type ResolutionLock = std::sync::Arc<std::sync::Mutex<()>>;
+
+static RESOLUTION_LOCKS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, std::sync::Weak<std::sync::Mutex<()>>>>,
+> = std::sync::OnceLock::new();
+
 pub fn resolve(id: &str) -> io::Result<String> {
+    if !valid_id(id) {
+        return Err(io::Error::other("Invalid video ID"));
+    }
+
+    let locks =
+        RESOLUTION_LOCKS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+    let lock: ResolutionLock = {
+        let mut locks = locks
+            .lock()
+            .map_err(|_| io::Error::other("Resolver lock unavailable"))?;
+        locks.retain(|_, entry| entry.strong_count() > 0);
+
+        if let Some(lock) = locks.get(id).and_then(|entry| entry.upgrade()) {
+            lock
+        } else {
+            let lock = std::sync::Arc::new(std::sync::Mutex::new(()));
+            locks.insert(id.to_owned(), std::sync::Arc::downgrade(&lock));
+            lock
+        }
+    };
+
+    let _guard = lock
+        .lock()
+        .map_err(|_| io::Error::other("Resolver lock unavailable"))?;
+
     let cache =
         STREAM_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 

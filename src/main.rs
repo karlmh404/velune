@@ -360,6 +360,8 @@ fn main() -> Result<(), slint::PlatformError> {
                             app.set_online_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
                             refresh_favorite_flags(&app);
 
+                            warm_idle_track(&app, app.get_online_tracks());
+
                             load_online_artwork(
                                 &app,
                                 artwork_jobs,
@@ -1301,6 +1303,8 @@ fn main() -> Result<(), slint::PlatformError> {
         app.invoke_open_file(path.into());
     }
 
+    warm_idle_track(&app, app.get_recent_tracks());
+
     let result = app.run();
     save_settings(&app);
     result
@@ -1621,4 +1625,20 @@ fn refresh_favorite_flags(app: &MainWindow) {
     app.set_online_favorite_flags(flags(app.get_online_tracks()));
     app.set_recent_favorite_flags(flags(app.get_recent_tracks()));
     app.set_local_favorite_flags(flags(app.get_tracks()));
+}
+
+fn warm_idle_track(app: &MainWindow, model: slint::ModelRc<LibraryTrack>) {
+    if app.get_playing() || app.get_connecting() {
+        return;
+    }
+
+    if let Some(id) = model.iter().filter(|row| row.playable).find_map(|row| {
+        row.path
+            .as_str()
+            .strip_prefix("ytm:song:")
+            .filter(|id| velune::providers::resolver::valid_id(id))
+            .map(str::to_owned)
+    }) {
+        velune::providers::resolver::prefetch(id);
+    }
 }
