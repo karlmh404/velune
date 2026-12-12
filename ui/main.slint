@@ -39,13 +39,20 @@ export component MainWindow inherits Window {
     in-out property <bool> scanning: false;
     in-out property <string> search: "";
 
-    in-out property <int> page: 3;
+    in-out property <int> page: 0;
     in-out property <[LibraryTrack]> online-tracks;
     in-out property <bool> online-loading: false;
     in-out property <string> online-status: "Search for music";
     in-out property <bool> connecting: false;
 
     callback online-search(string);
+
+    callback record-history();
+    callback clear-history();
+
+    in-out property <[LibraryTrack]> recent-tracks;
+    in-out property <int> recent-count: 0;
+
 
     callback toggle-favorite(string);
     in-out property <[LibraryTrack]> favorite-tracks;
@@ -287,7 +294,237 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                if root.page == 0 || root.page == 1: VerticalLayout {
+
+                if root.page == 0: VerticalLayout {
+                    spacing: 18px;
+
+                    VerticalLayout {
+                        spacing: 5px;
+
+                        Text {
+                            text: "Home";
+                            font-size: 32px;
+                            font-weight: 700;
+                            color: root.foreground;
+                        }
+
+                        Text {
+                            text: "Music for your day.";
+                            color: root.secondary;
+                            font-size: 14px;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        height: 110px;
+                        spacing: 12px;
+
+                        Rectangle {
+                            background: root.selected;
+                            border-radius: 12px;
+
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 8px;
+
+                                Image {
+                                    source: @image-url("icons/heart-filled.svg");
+                                    colorize: root.accent;
+                                    width: 26px;
+                                    height: 26px;
+                                }
+
+                                Text {
+                                    text: "Favorites";
+                                    color: root.foreground;
+                                    font-size: 17px;
+                                    font-weight: 600;
+                                }
+
+                                Text {
+                                    text: "\{root.favorite-count} saved tracks";
+                                    color: root.secondary;
+                                    font-size: 12px;
+                                }
+                            }
+
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.page = 4; }
+                            }
+                        }
+
+                        Rectangle {
+                            background: root.surface;
+                            border-width: 1px;
+                            border-color: root.separator;
+                            border-radius: 12px;
+
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 8px;
+
+                                Image {
+                                    source: @image-url("icons/online.svg");
+                                    colorize: root.accent;
+                                    width: 26px;
+                                    height: 26px;
+                                }
+
+                                Text {
+                                    text: "Discover";
+                                    color: root.foreground;
+                                    font-size: 17px;
+                                    font-weight: 600;
+                                }
+
+                                Text {
+                                    text: "Find something new";
+                                    color: root.secondary;
+                                    font-size: 12px;
+                                }
+                            }
+
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.page = 3; }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        height: 36px;
+
+                        Text {
+                            text: "Recently played";
+                            color: root.foreground;
+                            font-size: 21px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+
+                        Rectangle { horizontal-stretch: 1; }
+
+                        if root.recent-count > 0: Action {
+                            width: 65px;
+                            label: "Clear";
+                            ink: root.secondary;
+                            hover-fill: root.hover;
+                            clicked => { root.clear-history(); }
+                        }
+                    }
+
+                    if root.recent-count == 0: VerticalLayout {
+                        alignment: center;
+                        spacing: 12px;
+
+                        Text {
+                            text: "Your next favorite song awaits";
+                            color: root.foreground;
+                            font-size: 20px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                        }
+
+                        Text {
+                            text: "Played music will appear here.";
+                            color: root.secondary;
+                            horizontal-alignment: center;
+                        }
+
+                        Action {
+                            label: "Explore music";
+                            ink: root.foreground;
+                            fill: root.hover;
+                            hover-fill: root.selected;
+                            clicked => { root.page = 3; }
+                        }
+                    }
+
+                    if root.recent-count > 0: ListView {
+                        for track[i] in root.recent-tracks: Rectangle {
+                            height: 64px;
+                            border-radius: 8px;
+                            background: root.has-track
+                                && root.file-path == track.path
+                                ? root.selected
+                                : recent-hit.has-hover
+                                    ? root.hover : transparent;
+
+                            recent-hit := TouchArea {
+                                enabled: track.playable && !root.connecting;
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.open-file(track.path);
+                                }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 30px;
+                                spacing: 14px;
+
+                                Rectangle {
+                                    width: 44px;
+                                    height: 44px;
+                                    border-radius: 7px;
+                                    background: root.selected;
+
+                                    Image {
+                                        source: @image-url("icons/music.svg");
+                                        colorize: root.secondary;
+                                        width: 22px;
+                                        height: 22px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+
+                                    Text {
+                                        text: track.title;
+                                        color: root.foreground;
+                                        font-size: 14px;
+                                        font-weight: 500;
+                                        overflow: elide;
+                                    }
+
+                                    Text {
+                                        text: track.artist;
+                                        color: root.secondary;
+                                        font-size: 12px;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                Text {
+                                    width: 45px;
+                                    text: track.duration;
+                                    color: root.secondary;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                }
+
+                                IconButton {
+                                    icon: @image-url("icons/play.svg");
+                                    ink: root.foreground;
+                                    enabled: track.playable;
+                                    hover-fill: root.selected;
+
+                                    clicked => {
+                                        root.open-file(track.path);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if root.page == 1: VerticalLayout {
                     spacing: 14px;
 
                     Text {
@@ -298,68 +535,7 @@ export component MainWindow inherits Window {
                         color: root.foreground;
                     }
 
-                    if root.page == 0: HorizontalLayout {
-                        height: 120px;
-                        spacing: 12px;
 
-                        Rectangle {
-                            background: root.selected;
-                            border-radius: 10px;
-
-                            VerticalLayout {
-                                padding: 16px;
-                                spacing: 5px;
-
-                                Text {
-                                    text: "Your collection";
-                                    font-size: 17px;
-                                    font-weight: 600;
-                                    color: root.foreground;
-                                }
-
-                                Text {
-                                    text: root.library-status;
-                                    font-size: 12px;
-                                    color: root.secondary;
-                                }
-                            }
-
-                            TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.page = 1; }
-                            }
-                        }
-
-                        Rectangle {
-                            background: root.surface;
-                            border-color: root.separator;
-                            border-width: 1px;
-                            border-radius: 10px;
-
-                            VerticalLayout {
-                                padding: 16px;
-                                spacing: 5px;
-
-                                Text {
-                                    text: "Make it yours";
-                                    font-size: 17px;
-                                    font-weight: 600;
-                                    color: root.foreground;
-                                }
-
-                                Text {
-                                    text: "Import music from your device";
-                                    font-size: 12px;
-                                    color: root.secondary;
-                                }
-                            }
-
-                            TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.pick-folder(); }
-                            }
-                        }
-                    }
 
                     HorizontalLayout {
                         height: 38px;
@@ -675,8 +851,8 @@ export component MainWindow inherits Window {
                             property <length> tile-height:
                                 tile-width + 52px;
 
-                            viewport-width: self.width - 16px;
-                            viewport-height:
+                            content-width: self.width - 16px;
+                            content-height:
                                 ceil(root.online-tracks.length / columns)
                                 * tile-height;
 

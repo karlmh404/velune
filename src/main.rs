@@ -16,6 +16,61 @@ fn format_time(position: Duration) -> String {
 fn main() -> Result<(), slint::PlatformError> {
     let app = MainWindow::new()?;
 
+    let history = Rc::new(RefCell::new(velune::library::history::History::load()));
+
+    refresh_history(&app, &history.borrow());
+
+    {
+        let history = history.clone();
+        let ui = app.as_weak();
+
+        app.on_record_history(move || {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+
+            let path = app.get_file_path().to_string();
+
+            if path.is_empty() || !app.get_has_track() {
+                return;
+            }
+
+            let mut history = history.borrow_mut();
+
+            history.record(velune::library::favorites::Favorite {
+                path,
+                title: app.get_track_title().to_string(),
+                artist: app.get_track_artist().to_string(),
+                album: String::new(),
+                duration: app.get_duration_label().to_string(),
+            });
+
+            if let Err(error) = history.save() {
+                eprintln!("History: {error}");
+            }
+
+            refresh_history(&app, &history);
+        });
+    }
+
+    {
+        let history = history.clone();
+        let ui = app.as_weak();
+
+        app.on_clear_history(move || {
+            let mut history = history.borrow_mut();
+            history.clear();
+
+            if let Err(error) = history.save() {
+                eprintln!("History: {error}");
+            }
+
+            if let Some(app) = ui.upgrade() {
+                refresh_history(&app, &history);
+            }
+        });
+    }
+
     let favorites = Rc::new(RefCell::new(velune::library::favorites::Favorites::load()));
 
     refresh_favorites(&app, &favorites.borrow());
@@ -491,6 +546,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 } else {
                     (if app.get_page() == 4 {
                         app.get_favorite_tracks()
+                    } else if app.get_page() == 0 {
+                        app.get_recent_tracks()
                     } else {
                         app.get_online_tracks()
                     })
@@ -587,6 +644,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 } else {
                     (if app.get_page() == 4 {
                         app.get_favorite_tracks()
+                    } else if app.get_page() == 0 {
+                        app.get_recent_tracks()
                     } else {
                         app.get_online_tracks()
                     })
@@ -654,6 +713,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         app.set_duration_secs(duration.as_secs_f32());
                         app.set_duration_label(format_time(duration).into());
                         app.set_has_track(true);
+                        app.invoke_record_history();
                         app.set_playing(true);
                         app.set_status("Playing".into());
                         app.set_online_status("Audius · Ready".into());
@@ -737,6 +797,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     app.set_elapsed("0:00".into());
                     app.set_status("Playing".into());
                     app.set_has_track(true);
+                    app.invoke_record_history();
                     app.set_playing(true);
 
                     start_timer(&timer, &player, &app);
@@ -1025,6 +1086,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         app.set_duration_secs(duration.as_secs_f32());
                         app.set_duration_label(format_time(duration).into());
                         app.set_has_track(true);
+                        app.invoke_record_history();
                         app.set_playing(true);
                         app.set_status("Playing".into());
                         app.set_online_status("YouTube Music".into());
@@ -1268,6 +1330,7 @@ fn load_track_details(app: &MainWindow, path: String) {
 
             app.set_track_title(metadata.title.into());
             app.set_track_artist(metadata.artist.into());
+            app.invoke_record_history();
 
             if let Some(cover) = cover {
                 let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
@@ -1364,4 +1427,33 @@ fn refresh_favorites(app: &MainWindow, favorites: &velune::library::favorites::F
     app.set_favorite_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
 
     app.set_favorite_count(favorites.items.len() as i32);
+}
+
+fn refresh_history(app: &MainWindow, history: &velune::library::history::History) {
+    let rows = history
+        .items
+        .iter()
+        .map(|item| {
+            let playable = if let Some(id) = item.path.strip_prefix("ytm:song:") {
+                velune::providers::resolver::authorized(id)
+            } else {
+                item.path.starts_with("audius:") || Path::new(&item.path).is_file()
+            };
+
+            LibraryTrack {
+                path: item.path.as_str().into(),
+                title: item.title.as_str().into(),
+                artist: item.artist.as_str().into(),
+                album: item.album.as_str().into(),
+                duration: item.duration.as_str().into(),
+                artwork: slint::Image::default(),
+                has_artwork: false,
+                playable,
+            }
+        })
+        .collect::<Vec<_>>();
+
+    app.set_recent_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
+
+    app.set_recent_count(history.items.len() as i32);
 }

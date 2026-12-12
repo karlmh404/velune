@@ -1,4 +1,5 @@
 pub mod favorites;
+pub mod history;
 pub mod metadata;
 use std::fs;
 use std::io;
