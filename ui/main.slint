@@ -14,10 +14,13 @@ export struct LibraryTrack {
 
 export component MainWindow inherits Window {
     title: "Velune";
-    preferred-width: 1000px;
-    preferred-height: 660px;
+    preferred-width: 1100px;
+    preferred-height: 680px;
     min-width: 620px;
     min-height: 420px;
+    max-width: 4096px;
+    max-height: 4096px;
+
 
     in-out property <bool> dark-mode: false;
     in-out property <bool> playing: false;
@@ -46,6 +49,11 @@ export component MainWindow inherits Window {
     in-out property <bool> connecting: false;
 
     callback online-search(string);
+
+    callback register-media(string);
+    in-out property <string> media-id: "";
+    in-out property <string> media-registration-status: "";
+
 
     callback record-history();
     callback clear-history();
@@ -222,6 +230,8 @@ export component MainWindow inherits Window {
             }
 
             VerticalLayout {
+                horizontal-stretch: 1;
+                max-width: 4096px;
                 padding: 24px;
                 spacing: 18px;
 

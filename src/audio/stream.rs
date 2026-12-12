@@ -13,10 +13,41 @@ pub struct Stream {
     length: u64,
     etag: Option<String>,
     redirects: u8,
+    request_headers: Vec<(String, String)>,
 }
 
 impl Stream {
     pub fn open(url: &str) -> io::Result<Self> {
+        let mut request_headers = Vec::new();
+
+        let metadata = if url.starts_with('{') {
+            Some(serde_json::from_str::<serde_json::Value>(url).map_err(io::Error::other)?)
+        } else {
+            None
+        };
+
+        let url = if let Some(data) = &metadata {
+            if let Some(headers) = data["headers"].as_object() {
+                for (name, value) in headers {
+                    if let Some(value) = value.as_str()
+                        && matches!(
+                            name.to_ascii_lowercase().as_str(),
+                            "user-agent" | "accept" | "accept-language"
+                        )
+                        && !value.contains(['\r', '\n'])
+                    {
+                        request_headers.push((name.clone(), value.to_owned()));
+                    }
+                }
+            }
+
+            data["url"]
+                .as_str()
+                .ok_or_else(|| io::Error::other("Missing media URL"))?
+        } else {
+            url
+        };
+
         if !url.starts_with("https://") {
             return Err(io::Error::other("HTTPS required"));
         }
@@ -48,6 +79,7 @@ impl Stream {
             length: 0,
             etag: None,
             redirects: 0,
+            request_headers,
         };
 
         stream.fill()?;
@@ -81,6 +113,12 @@ impl Stream {
             .map_err(io::Error::other)?;
 
         let mut headers = curl::easy::List::new();
+
+        for (name, value) in &self.request_headers {
+            headers
+                .append(&format!("{name}: {value}"))
+                .map_err(io::Error::other)?;
+        }
 
         headers
             .append("Accept-Encoding: identity")

@@ -15,6 +15,30 @@ fn format_time(position: Duration) -> String {
 
 fn main() -> Result<(), slint::PlatformError> {
     let app = MainWindow::new()?;
+    app.window()
+        .set_size(slint::LogicalSize::new(1100.0, 680.0));
+
+    {
+        let ui = app.as_weak();
+
+        app.on_register_media(move |id| {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+
+            match velune::providers::resolver::register(id.trim()) {
+                Ok(()) => {
+                    app.set_media_registration_status(
+                        "Track registered. Search for it in Explore.".into(),
+                    );
+                    app.set_media_id("".into());
+                }
+                Err(error) => {
+                    app.set_media_registration_status(error.to_string().into());
+                }
+            }
+        });
+    }
 
     let history = Rc::new(RefCell::new(velune::library::history::History::load()));
 
@@ -247,7 +271,7 @@ fn main() -> Result<(), slint::PlatformError> {
                                 format!("ytm:{}:{}", track.kind, track.id),
                                 track.artwork,
                                 track.kind == "song"
-                                    && velune::providers::resolver::authorized(&track.id),
+                                    && velune::providers::resolver::valid_id(&track.id),
                             )
                         })
                         .collect())
@@ -426,7 +450,7 @@ fn main() -> Result<(), slint::PlatformError> {
                                 let path = format!("ytm:{}:{}", item.kind, item.id);
 
                                 let playable = item.kind == "song"
-                                    && velune::providers::resolver::authorized(&item.id);
+                                    && velune::providers::resolver::valid_id(&item.id);
 
                                 jobs.push((rows.len(), path.clone(), item.artwork));
 
@@ -533,7 +557,7 @@ fn main() -> Result<(), slint::PlatformError> {
             app.set_connecting(false);
 
             if let Some(id) = path.strip_prefix("ytm:song:")
-                && velune::providers::resolver::authorized(id)
+                && velune::providers::resolver::valid_id(id)
             {
                 if app.get_connecting() {
                     return;
@@ -556,7 +580,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         row.path
                             .as_str()
                             .strip_prefix("ytm:song:")
-                            .is_some_and(velune::providers::resolver::authorized)
+                            .is_some_and(velune::providers::resolver::valid_id)
                     })
                     .collect::<Vec<_>>()
                 };
@@ -1406,7 +1430,7 @@ fn refresh_favorites(app: &MainWindow, favorites: &velune::library::favorites::F
         .iter()
         .map(|item| {
             let playable = if let Some(id) = item.path.strip_prefix("ytm:song:") {
-                velune::providers::resolver::authorized(id)
+                velune::providers::resolver::valid_id(id)
             } else {
                 item.path.starts_with("audius:") || Path::new(&item.path).is_file()
             };
@@ -1435,7 +1459,7 @@ fn refresh_history(app: &MainWindow, history: &velune::library::history::History
         .iter()
         .map(|item| {
             let playable = if let Some(id) = item.path.strip_prefix("ytm:song:") {
-                velune::providers::resolver::authorized(id)
+                velune::providers::resolver::valid_id(id)
             } else {
                 item.path.starts_with("audius:") || Path::new(&item.path).is_file()
             };
