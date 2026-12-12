@@ -1,5 +1,5 @@
-import { Slider, ListView } from "std-widgets.slint";
-import { Action, Navigation, IconButton } from "components/controls.slint";
+import { Slider, ListView, ScrollView } from "std-widgets.slint";
+import { Action, Navigation, IconButton, MusicCard } from "components/controls.slint";
 
 export struct LibraryTrack {
     title: string,
@@ -46,18 +46,29 @@ export component MainWindow inherits Window {
     in-out property <bool> connecting: false;
 
     callback online-search(string);
+    callback browse-catalog(string);
+    callback catalog-back();
+
+    in-out property <bool> catalog-open: false;
+    in-out property <bool> catalog-loading: false;
+    in-out property <string> catalog-title: "";
+    in-out property <string> catalog-subtitle: "";
+    in-out property <image> catalog-cover;
+    in-out property <bool> catalog-has-cover: false;
+    in-out property <string> catalog-description: "";
+
     callback schedule-search();
     callback resolved-stream(string, string, string, string);
     in-out property <int> search-category: 0;
 
-    property <color> foreground: dark-mode ? #f0efed : #252525;
-    property <color> secondary: dark-mode ? #a3a3a3 : #72716e;
-    property <color> surface: dark-mode ? #222326 : #ffffff;
-    property <color> canvas: dark-mode ? #18191b : #faf9f7;
-    property <color> separator: dark-mode ? #323438 : #e5e3df;
-    property <color> hover: dark-mode ? #303134 : #eceae6;
-    property <color> selected: dark-mode ? #343d47 : #e2e7ed;
-    property <color> accent: dark-mode ? #a9bed5 : #58718c;
+    property <color> foreground: dark-mode ? #f2f1ee : #222320;
+    property <color> secondary: dark-mode ? #a5a6a1 : #777873;
+    property <color> surface: dark-mode ? #20211f : #ffffff;
+    property <color> canvas: dark-mode ? #171816 : #f7f7f3;
+    property <color> separator: dark-mode ? #30312e : #e7e7e1;
+    property <color> hover: dark-mode ? #2b2d29 : #eeeee8;
+    property <color> selected: dark-mode ? #363a33 : #e3e7df;
+    property <color> accent: dark-mode ? #b8c5ae : #697b61;
 
     callback open-file(string);
     callback toggle-playback();
@@ -132,7 +143,7 @@ export component MainWindow inherits Window {
 
                     Navigation {
                         icon: @image-url("icons/music.svg");
-                        label: "Local music";
+                        label: "Local tracks";
                         selected: root.page == 1;
                         ink: root.foreground;
                         active-fill: root.selected;
@@ -143,7 +154,7 @@ export component MainWindow inherits Window {
                     Rectangle { height: 18px; }
 
                     Text {
-                        text: "LIBRARY";
+                        text: "Your library";
                         font-size: 10px;
                         font-weight: 600;
                         color: root.secondary;
@@ -240,7 +251,7 @@ export component MainWindow inherits Window {
 
                         if root.search == "" && !input.has-focus: Text {
                             x: 40px;
-                            text: "Search songs, artists, albums";
+                            text: "What do you want to listen to?";
                             color: root.secondary;
                             font-size: 14px;
                             vertical-alignment: center;
@@ -488,14 +499,92 @@ export component MainWindow inherits Window {
                 if root.page == 3: VerticalLayout {
                     spacing: 14px;
 
-                    Text {
+                    if !root.catalog-open: Text {
                         text: "Explore";
                         font-size: 29px;
                         font-weight: 700;
                         color: root.foreground;
                     }
 
-                    HorizontalLayout {
+
+                    if root.catalog-open: HorizontalLayout {
+                        height: 32px;
+                        spacing: 10px;
+                        alignment: start;
+
+                        Action {
+                            width: 75px;
+                            label: "‹ Back";
+                            ink: root.foreground;
+                            fill: root.hover;
+                            hover-fill: root.selected;
+
+                            clicked => {
+                                root.catalog-back();
+                            }
+                        }
+                    }
+
+                    if root.catalog-open: HorizontalLayout {
+                        height: 150px;
+                        spacing: 20px;
+
+                        Rectangle {
+                            width: 150px;
+                            height: 150px;
+                            border-radius: 10px;
+                            background: root.hover;
+                            clip: true;
+
+                            if root.catalog-has-cover: Image {
+                                source: root.catalog-cover;
+                                width: parent.width;
+                                height: parent.height;
+                                image-fit: cover;
+                            }
+
+                            if !root.catalog-has-cover: Image {
+                                source: @image-url("icons/music.svg");
+                                colorize: root.secondary;
+                                width: 50px;
+                                height: 50px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 9px;
+
+                            Text {
+                                text: root.catalog-title;
+                                color: root.foreground;
+                                font-size: 30px;
+                                font-weight: 700;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                text: root.catalog-subtitle;
+                                color: root.secondary;
+                                font-size: 13px;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                text: root.catalog-description;
+                                color: root.secondary;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                                overflow: elide;
+                                height: 54px;
+                            }
+                        }
+                    }
+
+                    if !root.catalog-open: HorizontalLayout {
                         height: 36px;
                         spacing: 8px;
                         alignment: start;
@@ -539,7 +628,7 @@ export component MainWindow inherits Window {
                             spacing: 10px;
 
                             Text {
-                                text: root.online-loading
+                                text: (root.online-loading || root.catalog-loading)
                                     ? "Searching music..."
                                     : "Discover something new";
                                 font-size: 24px;
@@ -555,9 +644,57 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        ListView {
+
+                        if !root.catalog-open
+                            && (root.search-category == 1
+                                || root.search-category == 2): ScrollView {
+
+                            property <int> columns:
+                                self.width > 850px ? 5 :
+                                self.width > 650px ? 4 :
+                                self.width > 430px ? 3 : 2;
+
+                            property <length> tile-width:
+                                (self.width - 24px) / columns;
+
+                            property <length> tile-height:
+                                tile-width + 52px;
+
+                            viewport-width: self.width - 16px;
+                            viewport-height:
+                                ceil(root.online-tracks.length / columns)
+                                * tile-height;
+
+                            for item[i] in root.online-tracks: MusicCard {
+                                x: mod(i, columns) * tile-width;
+                                y: floor(i / columns) * tile-height;
+                                width: tile-width;
+                                height: tile-height;
+
+                                title: item.title;
+                                subtitle: item.artist;
+                                artwork: item.artwork;
+                                has-artwork: item.has-artwork;
+                                circular: root.search-category == 2;
+
+                                ink: root.foreground;
+                                secondary: root.secondary;
+                                fill: root.hover;
+                                hover-fill: root.hover;
+
+                                clicked => {
+                                    root.browse-catalog(item.path);
+                                }
+                            }
+                        }
+
+                        if root.catalog-open
+                            || root.search-category == 0
+                            || root.search-category == 3: ListView {
+
                             for track[i] in root.online-tracks: Rectangle {
-                                height: 66px;
+                                height: 64px;
+                                border-radius: 8px;
 
                                 background: root.has-track && root.file-path == track.path
                                     ? root.selected
@@ -565,7 +702,7 @@ export component MainWindow inherits Window {
 
                                 HorizontalLayout {
                                     padding-left: 12px;
-                                    padding-right: 12px;
+                                    padding-right: 30px;
                                     spacing: 14px;
 
                                     Rectangle {
@@ -620,18 +757,27 @@ export component MainWindow inherits Window {
                                         vertical-alignment: center;
                                     }
 
-                                    Image {
-                                        width: 18px;
-                                        height: 18px;
-                                        source: track.playable
-                                            ? @image-url("icons/play.svg")
-                                            : @image-url("icons/online.svg");
-                                        colorize: root.secondary;
+                                    Rectangle {
+                                        width: 36px;
+                                        height: 44px;
+                                        background: transparent;
+
+                                        Image {
+                                            width: 17px;
+                                            height: 17px;
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            source: track.playable
+                                                ? @image-url("icons/play.svg")
+                                                : @image-url("icons/online.svg");
+                                            colorize: root.secondary;
+                                            opacity: track.playable ? 1 : 0.45;
+                                        }
                                     }
                                 }
 
                                 online-hit := TouchArea {
-                                    enabled: !root.connecting;
+                                    enabled: !root.connecting && !root.catalog-loading;
                                     mouse-cursor: pointer;
                                     clicked => {
                                         root.open-file(track.path);
@@ -755,9 +901,11 @@ export component MainWindow inherits Window {
                         }
 
                         Text {
-                            text: root.track-artist == ""
-                                ? root.status
-                                : root.track-artist;
+                            text: root.connecting
+                                ? "Connecting..."
+                                : root.track-artist == ""
+                                    ? root.status
+                                    : root.track-artist;
                             font-size: 12px;
                             color: root.secondary;
                             overflow: elide;

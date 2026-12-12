@@ -112,3 +112,72 @@ export component Navigation inherits Rectangle {
         clicked => { root.clicked(); }
     }
 }
+
+export component MusicCard inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <image> artwork;
+    in property <bool> has-artwork;
+    in property <bool> circular: false;
+    in property <color> ink;
+    in property <color> secondary;
+    in property <color> fill;
+    in property <color> hover-fill;
+
+    callback clicked();
+
+    border-radius: 12px;
+    background: hit.has-hover ? hover-fill : transparent;
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 9px;
+
+        Rectangle {
+            height: self.width;
+            background: root.fill;
+            border-radius: root.circular ? self.width / 2 : 9px;
+            clip: true;
+
+            if root.has-artwork: Image {
+                source: root.artwork;
+                width: parent.width;
+                height: parent.height;
+                image-fit: cover;
+            }
+
+            if !root.has-artwork: Image {
+                source: @image-url("../icons/music.svg");
+                colorize: root.secondary;
+                width: 42px;
+                height: 42px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+
+        Text {
+            text: root.title;
+            color: root.ink;
+            font-size: 14px;
+            font-weight: 600;
+            overflow: elide;
+            height: 20px;
+        }
+
+        Text {
+            text: root.subtitle;
+            color: root.secondary;
+            font-size: 12px;
+            overflow: elide;
+            height: 18px;
+        }
+
+        Rectangle { vertical-stretch: 1; }
+    }
+
+    hit := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

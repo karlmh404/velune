@@ -38,7 +38,7 @@ impl Player {
         Ok(())
     }
 
-    pub fn play_url(&self, url: &str) -> Result<(), Box<dyn Error>> {
+    pub fn prepare_url(url: &str) -> Result<Decoder<prefetch::Reader>, Box<dyn Error>> {
         let stream = prefetch::Reader::open(url)?;
         let length = stream.len();
 
@@ -48,11 +48,19 @@ impl Player {
             .with_seekable(true)
             .build()?;
 
+        Ok(source)
+    }
+
+    pub fn play_prepared(&self, source: Decoder<prefetch::Reader>) {
         self.duration.set(source.total_duration());
         self.sink.clear();
         self.sink.append(source);
         self.sink.play();
+    }
 
+    pub fn play_url(&self, url: &str) -> Result<(), Box<dyn Error>> {
+        let source = Self::prepare_url(url)?;
+        self.play_prepared(source);
         Ok(())
     }
 

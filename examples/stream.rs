@@ -24,9 +24,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let start = Instant::now();
 
-    let url = std::env::args().nth(1).unwrap_or_else(|| {
-        "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3".into()
-    });
+    let url = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3".into());
 
     player.play_url(&url)?;
 

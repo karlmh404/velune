@@ -98,3 +98,108 @@ pub async fn search(query: &str, category: i32) -> Result<Vec<CatalogItem>, Box<
 
     Ok(results)
 }
+
+pub struct CatalogPage {
+    pub title: String,
+    pub subtitle: String,
+    pub description: String,
+    pub artwork: String,
+    pub items: Vec<CatalogItem>,
+}
+
+pub async fn browse(kind: &str, id: &str, subtitle: &str) -> Result<CatalogPage, Box<dyn Error>> {
+    use ytmapi_rs::common::{AlbumID, ArtistChannelID};
+
+    let yt = YtMusic::new_unauthenticated().await?;
+
+    match kind {
+        "album" => {
+            let album = yt.get_album(AlbumID::from_raw(id)).await?;
+
+            let artwork = album
+                .thumbnails
+                .iter()
+                .min_by_key(|t| t.width.abs_diff(240))
+                .map(|t| t.url.clone())
+                .unwrap_or_default();
+
+            let items = album
+                .tracks
+                .into_iter()
+                .map(|track| CatalogItem {
+                    id: track.video_id.get_raw().to_owned(),
+                    title: track.title,
+                    subtitle: subtitle.to_owned(),
+                    detail: track.duration,
+                    artwork: artwork.clone(),
+                    kind: "song".into(),
+                })
+                .collect::<Vec<_>>();
+
+            Ok(CatalogPage {
+                title: album.title,
+                subtitle: format!("{} · {} · {} tracks", subtitle, album.year, items.len()),
+                description: album.description.unwrap_or_default(),
+                artwork,
+                items,
+            })
+        }
+
+        "artist" => {
+            let artist = yt.get_artist(ArtistChannelID::from_raw(id)).await?;
+
+            let artwork = artist
+                .thumbnails
+                .iter()
+                .min_by_key(|t| t.width.abs_diff(240))
+                .map(|t| t.url.clone())
+                .unwrap_or_default();
+
+            let mut items = Vec::new();
+
+            if let Some(songs) = artist.top_releases.songs {
+                for song in songs.results.into_iter().take(12) {
+                    items.push(CatalogItem {
+                        id: song.video_id.get_raw().to_owned(),
+                        title: song.title,
+                        subtitle: artist.name.clone(),
+                        detail: String::new(),
+                        artwork: String::new(),
+                        kind: "song".into(),
+                    });
+                }
+            }
+
+            for releases in [artist.top_releases.albums, artist.top_releases.singles]
+                .into_iter()
+                .flatten()
+            {
+                for album in releases.results.into_iter().take(12) {
+                    items.push(CatalogItem {
+                        id: album.album_id.get_raw().to_owned(),
+                        title: album.title,
+                        subtitle: artist.name.clone(),
+                        detail: album.year,
+                        artwork: album
+                            .thumbnails
+                            .iter()
+                            .min_by_key(|t| t.width.abs_diff(120))
+                            .map(|t| t.url.clone())
+                            .unwrap_or_default(),
+                        kind: "album".into(),
+                    });
+                }
+            }
+
+            Ok(CatalogPage {
+                title: artist.name,
+                subtitle: artist.subscribers.unwrap_or_default(),
+                description: artist.description.unwrap_or_default(),
+                artwork,
+                items,
+            })
+        }
+
+        _ => Err("Unsupported catalog page".into()),
+    }
+}

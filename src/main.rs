@@ -17,12 +17,24 @@ fn main() -> Result<(), slint::PlatformError> {
     let app = MainWindow::new()?;
     let player = Rc::new(RefCell::new(None::<Player>));
     let timer = Rc::new(Timer::default());
+    let playback_generation = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+
     let queue = Rc::new(RefCell::new(Queue::default()));
     let queue_navigation = Rc::new(std::cell::Cell::new(false));
 
     let online_queue = Rc::new(RefCell::new(Vec::<LibraryTrack>::new()));
     let search_timer = Rc::new(Timer::default());
     let artwork_generation = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+
+    let catalog_history = Rc::new(RefCell::new(Vec::<(
+        String,
+        String,
+        String,
+        slint::Image,
+        bool,
+        bool,
+        Vec<LibraryTrack>,
+    )>::new()));
 
     {
         let timer = search_timer.clone();
@@ -50,12 +62,23 @@ fn main() -> Result<(), slint::PlatformError> {
 
         let generation = artwork_generation.clone();
 
+        let history = catalog_history.clone();
+
         app.on_online_search(move |query| {
             let Some(app) = ui.upgrade() else {
                 return;
             };
 
             let query = query.trim().to_owned();
+
+            if app.get_catalog_open() {
+                generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+
+                history.borrow_mut().clear();
+                app.set_catalog_open(false);
+                app.set_catalog_loading(false);
+                app.set_online_tracks(slint::ModelRc::default());
+            }
 
             if query.is_empty() {
                 generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -193,6 +216,184 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    {
+        let history = catalog_history.clone();
+        let generation = artwork_generation.clone();
+        let ui = app.as_weak();
+
+        app.on_browse_catalog(move |path| {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+
+            if app.get_catalog_loading() || app.get_online_loading() {
+                return;
+            }
+
+            let Some(item) = path.as_str().strip_prefix("ytm:") else {
+                return;
+            };
+
+            let Some((kind, id)) = item.split_once(':') else {
+                return;
+            };
+
+            if !matches!(kind, "album" | "artist")
+                || id.is_empty()
+                || id.len() > 128
+                || !id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            {
+                return;
+            }
+
+            let Some(selected) = app.get_online_tracks().iter().find(|row| row.path == path) else {
+                return;
+            };
+
+            let rows = app.get_online_tracks().iter().collect::<Vec<_>>();
+
+            {
+                let mut history = history.borrow_mut();
+
+                if history.len() >= 4 {
+                    history.remove(0);
+                }
+
+                history.push((
+                    app.get_catalog_title().to_string(),
+                    app.get_catalog_subtitle().to_string(),
+                    app.get_catalog_description().to_string(),
+                    app.get_catalog_cover(),
+                    app.get_catalog_has_cover(),
+                    app.get_catalog_open(),
+                    rows,
+                ));
+            }
+
+            app.set_catalog_open(true);
+            app.set_catalog_loading(true);
+            app.set_catalog_title(selected.title.clone());
+            app.set_catalog_subtitle(selected.artist.clone());
+            app.set_catalog_description("".into());
+            app.set_catalog_cover(selected.artwork);
+            app.set_catalog_has_cover(selected.has_artwork);
+            app.set_online_tracks(slint::ModelRc::default());
+            app.set_online_status("Loading...".into());
+
+            let request = generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+
+            let generation = generation.clone();
+            let kind = kind.to_owned();
+            let id = id.to_owned();
+            let subtitle = selected.artist.to_string();
+            let ui = app.as_weak();
+
+            std::thread::spawn(move || {
+                let result = (|| {
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .map_err(|e| e.to_string())?;
+
+                    runtime.block_on(async {
+                        tokio::time::timeout(
+                            Duration::from_secs(25),
+                            velune::providers::catalog::browse(&kind, &id, &subtitle),
+                        )
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .map_err(|e| e.to_string())
+                    })
+                })();
+
+                let _ = ui.upgrade_in_event_loop(move |app| {
+                    if generation.load(std::sync::atomic::Ordering::Relaxed) != request {
+                        return;
+                    }
+
+                    app.set_catalog_loading(false);
+
+                    match result {
+                        Ok(page) => {
+                            app.set_catalog_title(page.title.into());
+                            app.set_catalog_subtitle(page.subtitle.into());
+                            app.set_catalog_description(page.description.into());
+
+                            let mut jobs = Vec::new();
+                            let mut rows = Vec::new();
+
+                            for item in page.items.into_iter().take(100) {
+                                let path = format!("ytm:{}:{}", item.kind, item.id);
+
+                                let playable = item.kind == "song"
+                                    && velune::providers::resolver::authorized(&item.id);
+
+                                jobs.push((rows.len(), path.clone(), item.artwork));
+
+                                rows.push(LibraryTrack {
+                                    title: item.title.into(),
+                                    artist: item.subtitle.into(),
+                                    album: "".into(),
+                                    duration: item.detail.into(),
+                                    path: path.into(),
+                                    artwork: slint::Image::default(),
+                                    has_artwork: false,
+                                    playable,
+                                });
+                            }
+
+                            app.set_online_status(format!("{} items", rows.len()).into());
+
+                            app.set_online_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
+
+                            load_online_artwork(&app, jobs, generation.clone(), request);
+                        }
+
+                        Err(error) => {
+                            app.set_online_status(error.into());
+                        }
+                    }
+                });
+            });
+        });
+    }
+
+    {
+        let history = catalog_history.clone();
+        let generation = artwork_generation.clone();
+        let ui = app.as_weak();
+
+        app.on_catalog_back(move || {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+
+            generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+
+            app.set_catalog_loading(false);
+
+            if let Some((title, subtitle, description, cover, has_cover, opened, rows)) =
+                history.borrow_mut().pop()
+            {
+                app.set_catalog_title(title.into());
+                app.set_catalog_subtitle(subtitle.into());
+                app.set_catalog_description(description.into());
+                app.set_catalog_cover(cover);
+                app.set_catalog_has_cover(has_cover);
+                app.set_catalog_open(opened);
+
+                app.set_online_status(format!("{} items", rows.len()).into());
+
+                app.set_online_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
+            } else {
+                app.set_catalog_open(false);
+                app.invoke_online_search(app.get_search());
+            }
+        });
+    }
+
     let library = std::sync::Arc::new(std::sync::Mutex::new(Vec::<velune::library::Song>::new()));
 
     {
@@ -215,12 +416,23 @@ fn main() -> Result<(), slint::PlatformError> {
         let queue_navigation = queue_navigation.clone();
         let online_queue = online_queue.clone();
 
+        let playback_generation = playback_generation.clone();
+
         app.on_open_file(move |path| {
             let Some(app) = ui.upgrade() else {
                 return;
             };
 
             let path = path.trim();
+
+            if path.starts_with("ytm:album:") || path.starts_with("ytm:artist:") {
+                app.invoke_browse_catalog(path.into());
+                return;
+            }
+
+            playback_generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+
+            app.set_connecting(false);
 
             if let Some(id) = path.strip_prefix("ytm:song:")
                 && velune::providers::resolver::authorized(id)
@@ -273,11 +485,16 @@ fn main() -> Result<(), slint::PlatformError> {
                     let artist = track.artist.to_string();
                     let ui = app.as_weak();
 
+                    let generation = playback_generation.clone();
+                    let request = generation.load(std::sync::atomic::Ordering::Relaxed);
+
                     std::thread::spawn(move || {
                         let result = velune::providers::resolver::resolve(&id);
 
                         let _ = ui.upgrade_in_event_loop(move |app| {
-                            app.set_connecting(false);
+                            if generation.load(std::sync::atomic::Ordering::Relaxed) != request {
+                                return;
+                            }
 
                             match result {
                                 Ok(url) => {
@@ -289,7 +506,9 @@ fn main() -> Result<(), slint::PlatformError> {
                                     );
                                 }
                                 Err(error) => {
+                                    app.set_connecting(false);
                                     app.set_online_status(error.to_string().into());
+                                    app.invoke_stop_playback();
                                 }
                             }
                         });
@@ -299,27 +518,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 return;
             }
 
-            if let Some(item) = path.strip_prefix("ytm:") {
-                if let Some((kind, id)) = item.split_once(':') {
-                    if id.is_empty()
-                        || !id
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-                    {
-                        return;
-                    }
-
-                    let url = match kind {
-                        "song" => format!("https://music.youtube.com/watch?v={id}"),
-                        "album" | "artist" => format!("https://music.youtube.com/browse/{id}"),
-                        _ => return,
-                    };
-
-                    if let Err(error) = std::process::Command::new("xdg-open").arg(url).spawn() {
-                        app.set_online_status(error.to_string().into());
-                    }
-                }
-
+            if path.starts_with("ytm:") {
+                app.set_online_status("Native playback is unavailable for this item".into());
                 return;
             }
 
@@ -528,7 +728,15 @@ fn main() -> Result<(), slint::PlatformError> {
         let timer = timer.clone();
         let ui = app.as_weak();
 
+        let playback_generation = playback_generation.clone();
+
         app.on_stop_playback(move || {
+            playback_generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+
+            if let Some(app) = ui.upgrade() {
+                app.set_connecting(false);
+            }
+
             timer.stop();
 
             if let Some(current) = player.borrow_mut().take() {
@@ -681,64 +889,101 @@ fn main() -> Result<(), slint::PlatformError> {
         let timer = timer.clone();
         let ui = app.as_weak();
 
+        let playback_generation = playback_generation.clone();
+
         app.on_resolved_stream(move |url, path, title, artist| {
-            let Some(app) = ui.upgrade() else {
-                return;
-            };
+            let generation = playback_generation.clone();
+            let request = generation.load(std::sync::atomic::Ordering::Relaxed);
 
-            let result = (|| {
-                let mut state = player.borrow_mut();
+            let ui = ui.clone();
 
-                if let Some(current) = state.as_ref() {
-                    current.play_url(url.as_str())?;
-                } else {
-                    let next = Player::new()?;
-                    next.volume(app.get_volume() / 100.0);
-                    next.play_url(url.as_str())?;
-                    *state = Some(next);
+            // Audio device ownership remains on the UI thread.
+            // Transfer only the prepared decoder.
+            let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+
+            let preparation_timer = Rc::new(Timer::default());
+            let retained_timer = preparation_timer.clone();
+
+            let player = player.clone();
+            let timer = timer.clone();
+
+            let worker_generation = generation.clone();
+
+            std::thread::spawn(move || {
+                let result = Player::prepare_url(url.as_str()).map_err(|error| error.to_string());
+
+                if worker_generation.load(std::sync::atomic::Ordering::Relaxed) == request {
+                    let _ = sender.send(result);
+                }
+            });
+
+            preparation_timer.start(TimerMode::Repeated, Duration::from_millis(50), move || {
+                let Some(app) = ui.upgrade() else {
+                    retained_timer.stop();
+                    return;
+                };
+
+                if generation.load(std::sync::atomic::Ordering::Relaxed) != request {
+                    retained_timer.stop();
+                    return;
                 }
 
-                Ok::<Duration, Box<dyn std::error::Error>>(
-                    state
-                        .as_ref()
-                        .and_then(Player::duration)
-                        .unwrap_or_default(),
-                )
-            })();
+                let result = match receiver.try_recv() {
+                    Ok(result) => result,
+                    Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                    Err(_) => Err("Stream preparation interrupted".into()),
+                };
 
-            match result {
-                Ok(duration) => {
-                    app.set_file_path(path);
-                    app.set_track_title(title);
-                    app.set_track_artist(artist);
-                    app.set_has_cover(false);
-                    app.set_track_cover(slint::Image::default());
+                retained_timer.stop();
+                app.set_connecting(false);
 
-                    if let Some(row) = app
-                        .get_online_tracks()
-                        .iter()
-                        .find(|row| row.path == app.get_file_path())
-                        && row.has_artwork
-                    {
-                        app.set_track_cover(row.artwork);
-                        app.set_has_cover(true);
+                let result = result.and_then(|source| {
+                    let mut state = player.borrow_mut();
+
+                    if state.is_none() {
+                        *state = Some(Player::new().map_err(|error| error.to_string())?);
                     }
 
-                    app.set_position(0.0);
-                    app.set_elapsed("0:00".into());
-                    app.set_duration_secs(duration.as_secs_f32());
-                    app.set_duration_label(format_time(duration).into());
-                    app.set_has_track(true);
-                    app.set_playing(true);
-                    app.set_status("Playing".into());
-                    app.set_online_status("YouTube Music".into());
+                    let current = state.as_ref().unwrap();
+                    current.volume(app.get_volume() / 100.0);
+                    current.play_prepared(source);
 
-                    start_timer(&timer, &player, &app);
+                    Ok(current.duration().unwrap_or_default())
+                });
+
+                match result {
+                    Ok(duration) => {
+                        app.set_file_path(path.clone());
+                        app.set_track_title(title.clone());
+                        app.set_track_artist(artist.clone());
+                        app.set_has_cover(false);
+                        app.set_track_cover(slint::Image::default());
+
+                        if let Some(row) =
+                            app.get_online_tracks().iter().find(|row| row.path == path)
+                            && row.has_artwork
+                        {
+                            app.set_track_cover(row.artwork);
+                            app.set_has_cover(true);
+                        }
+
+                        app.set_position(0.0);
+                        app.set_elapsed("0:00".into());
+                        app.set_duration_secs(duration.as_secs_f32());
+                        app.set_duration_label(format_time(duration).into());
+                        app.set_has_track(true);
+                        app.set_playing(true);
+                        app.set_status("Playing".into());
+                        app.set_online_status("YouTube Music".into());
+
+                        start_timer(&timer, &player, &app);
+                    }
+                    Err(error) => {
+                        app.set_online_status(error.into());
+                        app.invoke_stop_playback();
+                    }
                 }
-                Err(error) => {
-                    app.set_online_status(error.to_string().into());
-                }
-            }
+            });
         });
     }
 
