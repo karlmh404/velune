@@ -480,7 +480,14 @@ export component MainWindow inherits Window {
                                     border-radius: 7px;
                                     background: root.selected;
 
-                                    Image {
+                                    if track.has_artwork: Image {
+                                        source: track.artwork;
+                                        width: parent.width;
+                                        height: parent.height;
+                                        image-fit: cover;
+                                    }
+
+                                    if !track.has_artwork: Image {
                                         source: @image-url("icons/music.svg");
                                         colorize: root.secondary;
                                         width: 22px;
@@ -1105,7 +1112,14 @@ export component MainWindow inherits Window {
                                     border-radius: 6px;
                                     background: root.selected;
 
-                                    Image {
+                                    if track.has_artwork: Image {
+                                        source: track.artwork;
+                                        width: parent.width;
+                                        height: parent.height;
+                                        image-fit: cover;
+                                    }
+
+                                    if !track.has_artwork: Image {
                                         source: @image-url("icons/music.svg");
                                         colorize: root.secondary;
                                         width: 22px;

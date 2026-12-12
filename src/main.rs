@@ -737,6 +737,12 @@ fn main() -> Result<(), slint::PlatformError> {
                         app.set_duration_secs(duration.as_secs_f32());
                         app.set_duration_label(format_time(duration).into());
                         app.set_has_track(true);
+                        if !app.get_has_cover() {
+                            if let Some(cover) = cached_track_image(app.get_file_path().as_str()) {
+                                app.set_track_cover(cover);
+                                app.set_has_cover(true);
+                            }
+                        }
                         app.invoke_record_history();
                         app.set_playing(true);
                         app.set_status("Playing".into());
@@ -821,6 +827,12 @@ fn main() -> Result<(), slint::PlatformError> {
                     app.set_elapsed("0:00".into());
                     app.set_status("Playing".into());
                     app.set_has_track(true);
+                    if !app.get_has_cover() {
+                        if let Some(cover) = cached_track_image(app.get_file_path().as_str()) {
+                            app.set_track_cover(cover);
+                            app.set_has_cover(true);
+                        }
+                    }
                     app.invoke_record_history();
                     app.set_playing(true);
 
@@ -1110,6 +1122,12 @@ fn main() -> Result<(), slint::PlatformError> {
                         app.set_duration_secs(duration.as_secs_f32());
                         app.set_duration_label(format_time(duration).into());
                         app.set_has_track(true);
+                        if !app.get_has_cover() {
+                            if let Some(cover) = cached_track_image(app.get_file_path().as_str()) {
+                                app.set_track_cover(cover);
+                                app.set_has_cover(true);
+                            }
+                        }
                         app.invoke_record_history();
                         app.set_playing(true);
                         app.set_status("Playing".into());
@@ -1354,6 +1372,12 @@ fn load_track_details(app: &MainWindow, path: String) {
 
             app.set_track_title(metadata.title.into());
             app.set_track_artist(metadata.artist.into());
+            if !app.get_has_cover() {
+                if let Some(cover) = cached_track_image(app.get_file_path().as_str()) {
+                    app.set_track_cover(cover);
+                    app.set_has_cover(true);
+                }
+            }
             app.invoke_record_history();
 
             if let Some(cover) = cover {
@@ -1388,7 +1412,12 @@ fn load_online_artwork(
                 return;
             }
 
-            let Some(artwork) = velune::providers::artwork::load(&mut client, &url) else {
+            let Some(artwork) = velune::providers::artwork::cached(&path).or_else(|| {
+                let cover = velune::providers::artwork::load(&mut client, &url)?;
+
+                velune::providers::artwork::store(&path, &cover);
+                Some(cover)
+            }) else {
                 continue;
             };
 
@@ -1435,14 +1464,17 @@ fn refresh_favorites(app: &MainWindow, favorites: &velune::library::favorites::F
                 item.path.starts_with("audius:") || Path::new(&item.path).is_file()
             };
 
+            let cover = cached_track_image(&item.path);
+            let has_artwork = cover.is_some();
+
             LibraryTrack {
                 path: item.path.as_str().into(),
                 title: item.title.as_str().into(),
                 artist: item.artist.as_str().into(),
                 album: item.album.as_str().into(),
                 duration: item.duration.as_str().into(),
-                artwork: slint::Image::default(),
-                has_artwork: false,
+                artwork: cover.unwrap_or_default(),
+                has_artwork,
                 playable,
             }
         })
@@ -1464,14 +1496,17 @@ fn refresh_history(app: &MainWindow, history: &velune::library::history::History
                 item.path.starts_with("audius:") || Path::new(&item.path).is_file()
             };
 
+            let cover = cached_track_image(&item.path);
+            let has_artwork = cover.is_some();
+
             LibraryTrack {
                 path: item.path.as_str().into(),
                 title: item.title.as_str().into(),
                 artist: item.artist.as_str().into(),
                 album: item.album.as_str().into(),
                 duration: item.duration.as_str().into(),
-                artwork: slint::Image::default(),
-                has_artwork: false,
+                artwork: cover.unwrap_or_default(),
+                has_artwork,
                 playable,
             }
         })
@@ -1480,4 +1515,16 @@ fn refresh_history(app: &MainWindow, history: &velune::library::history::History
     app.set_recent_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
 
     app.set_recent_count(history.items.len() as i32);
+}
+
+fn cached_track_image(path: &str) -> Option<slint::Image> {
+    let cover = velune::providers::artwork::cached(path)?;
+
+    let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+        &cover.pixels,
+        cover.width,
+        cover.height,
+    );
+
+    Some(slint::Image::from_rgba8(pixels))
 }

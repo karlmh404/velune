@@ -8,7 +8,45 @@ pub fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+type CachedStream = (std::time::Instant, String);
+
+static STREAM_CACHE: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, CachedStream>>,
+> = std::sync::OnceLock::new();
+
 pub fn resolve(id: &str) -> io::Result<String> {
+    let cache =
+        STREAM_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+    if let Ok(mut entries) = cache.lock() {
+        entries.retain(|_, (time, _)| time.elapsed() < std::time::Duration::from_secs(120));
+
+        if let Some((_, stream)) = entries.get(id) {
+            eprintln!("[Playback] Stream cache hit");
+            return Ok(stream.clone());
+        }
+    }
+
+    let started = std::time::Instant::now();
+    let stream = resolve_fresh(id)?;
+
+    eprintln!(
+        "[Playback] Media resolved in {:.2}s",
+        started.elapsed().as_secs_f32()
+    );
+
+    if let Ok(mut entries) = cache.lock() {
+        if entries.len() >= 16 {
+            entries.clear();
+        }
+
+        entries.insert(id.to_owned(), (std::time::Instant::now(), stream.clone()));
+    }
+
+    Ok(stream)
+}
+
+fn resolve_fresh(id: &str) -> io::Result<String> {
     if !valid_id(id) {
         return Err(io::Error::other("Invalid video ID"));
     }
