@@ -1,3 +1,4 @@
+pub mod artwork;
 pub mod audius;
 pub mod catalog;
 pub mod local;

@@ -21,9 +21,34 @@ fn main() -> Result<(), slint::PlatformError> {
     let queue_navigation = Rc::new(std::cell::Cell::new(false));
 
     let online_queue = Rc::new(RefCell::new(Vec::<LibraryTrack>::new()));
+    let search_timer = Rc::new(Timer::default());
+    let artwork_generation = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+
+    {
+        let timer = search_timer.clone();
+        let ui = app.as_weak();
+
+        app.on_schedule_search(move || {
+            let ui = ui.clone();
+
+            timer.start(
+                TimerMode::SingleShot,
+                Duration::from_millis(350),
+                move || {
+                    if let Some(app) = ui.upgrade()
+                        && app.get_page() == 3
+                    {
+                        app.invoke_online_search(app.get_search());
+                    }
+                },
+            );
+        });
+    }
 
     {
         let ui = app.as_weak();
+
+        let generation = artwork_generation.clone();
 
         app.on_online_search(move |query| {
             let Some(app) = ui.upgrade() else {
@@ -32,9 +57,20 @@ fn main() -> Result<(), slint::PlatformError> {
 
             let query = query.trim().to_owned();
 
-            if query.is_empty() || app.get_online_loading() {
+            if query.is_empty() {
+                generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                app.set_online_tracks(slint::ModelRc::default());
+                app.set_online_status("Search for music".into());
                 return;
             }
+
+            if app.get_online_loading() {
+                return;
+            }
+
+            let generation_id = generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+
+            let generation = generation.clone();
 
             let category = app.get_search_category();
 
@@ -61,6 +97,8 @@ fn main() -> Result<(), slint::PlatformError> {
                                         track.duration_secs.unwrap_or(0),
                                     )),
                                     format!("audius:{}", track.id),
+                                    String::new(),
+                                    true,
                                 )
                             })
                             .collect());
@@ -86,6 +124,9 @@ fn main() -> Result<(), slint::PlatformError> {
                                 track.subtitle,
                                 track.detail,
                                 format!("ytm:{}:{}", track.kind, track.id),
+                                track.artwork,
+                                track.kind == "song"
+                                    && velune::providers::resolver::authorized(&track.id),
                             )
                         })
                         .collect())
@@ -106,18 +147,34 @@ fn main() -> Result<(), slint::PlatformError> {
                         Ok(tracks) => {
                             let count = tracks.len();
 
+                            let artwork_jobs = tracks
+                                .iter()
+                                .enumerate()
+                                .map(|(i, item)| (i, item.3.clone(), item.4.clone()))
+                                .collect::<Vec<_>>();
+
                             let rows = tracks
                                 .into_iter()
-                                .map(|(title, artist, detail, path)| LibraryTrack {
+                                .map(|(title, artist, detail, path, _, playable)| LibraryTrack {
                                     title: title.into(),
                                     artist: artist.into(),
                                     album: "".into(),
                                     duration: detail.into(),
                                     path: path.into(),
+                                    artwork: slint::Image::default(),
+                                    has_artwork: false,
+                                    playable,
                                 })
                                 .collect::<Vec<_>>();
 
                             app.set_online_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
+
+                            load_online_artwork(
+                                &app,
+                                artwork_jobs,
+                                generation.clone(),
+                                generation_id,
+                            );
 
                             let source = if category == 3 {
                                 "Audius"
@@ -172,12 +229,41 @@ fn main() -> Result<(), slint::PlatformError> {
                     return;
                 }
 
-                let selected = app
-                    .get_online_tracks()
-                    .iter()
-                    .find(|row| row.path.as_str() == path);
+                let from_queue = queue_navigation.replace(false);
+
+                let rows = if from_queue {
+                    online_queue.borrow().clone()
+                } else {
+                    app.get_online_tracks()
+                        .iter()
+                        .filter(|row| {
+                            row.path
+                                .as_str()
+                                .strip_prefix("ytm:song:")
+                                .is_some_and(velune::providers::resolver::authorized)
+                        })
+                        .collect::<Vec<_>>()
+                };
+
+                let selected = rows.iter().find(|row| row.path.as_str() == path).cloned();
 
                 if let Some(track) = selected {
+                    if !from_queue {
+                        let paths = rows
+                            .iter()
+                            .map(|row| row.path.as_str().into())
+                            .collect::<Vec<std::path::PathBuf>>();
+
+                        let index = rows
+                            .iter()
+                            .position(|row| row.path.as_str() == path)
+                            .unwrap_or(0);
+
+                        queue.borrow_mut().replace(paths, index);
+                        *online_queue.borrow_mut() = rows;
+                    }
+
+                    timer.stop();
                     app.set_connecting(true);
                     app.set_online_status("Connecting...".into());
 
@@ -550,6 +636,10 @@ fn main() -> Result<(), slint::PlatformError> {
         let ui = app.as_weak();
 
         app.on_next_track(move || {
+            if ui.upgrade().is_some_and(|app| app.get_connecting()) {
+                return;
+            }
+
             let next = queue.borrow_mut().advance();
 
             if let Some(app) = ui.upgrade() {
@@ -570,6 +660,10 @@ fn main() -> Result<(), slint::PlatformError> {
         let ui = app.as_weak();
 
         app.on_previous_track(move || {
+            if ui.upgrade().is_some_and(|app| app.get_connecting()) {
+                return;
+            }
+
             let previous = queue.borrow_mut().previous();
 
             if let Some(path) = previous
@@ -585,7 +679,6 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let player = player.clone();
         let timer = timer.clone();
-        let queue = queue.clone();
         let ui = app.as_weak();
 
         app.on_resolved_stream(move |url, path, title, artist| {
@@ -615,13 +708,22 @@ fn main() -> Result<(), slint::PlatformError> {
 
             match result {
                 Ok(duration) => {
-                    queue.borrow_mut().clear();
-
                     app.set_file_path(path);
                     app.set_track_title(title);
                     app.set_track_artist(artist);
                     app.set_has_cover(false);
                     app.set_track_cover(slint::Image::default());
+
+                    if let Some(row) = app
+                        .get_online_tracks()
+                        .iter()
+                        .find(|row| row.path == app.get_file_path())
+                        && row.has_artwork
+                    {
+                        app.set_track_cover(row.artwork);
+                        app.set_has_cover(true);
+                    }
+
                     app.set_position(0.0);
                     app.set_elapsed("0:00".into());
                     app.set_duration_secs(duration.as_secs_f32());
@@ -843,6 +945,9 @@ fn filter_library(app: &MainWindow, songs: &[velune::library::Song], query: &str
             album: song.album.as_str().into(),
             duration: format_time(Duration::from_secs(song.duration)).into(),
             path: song.path.to_string_lossy().as_ref().into(),
+            artwork: slint::Image::default(),
+            has_artwork: false,
+            playable: true,
         })
         .collect();
 
@@ -877,5 +982,59 @@ fn load_track_details(app: &MainWindow, path: String) {
                 app.set_has_cover(true);
             }
         });
+    });
+}
+
+fn load_online_artwork(
+    app: &MainWindow,
+    jobs: Vec<(usize, String, String)>,
+    generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    generation_id: u64,
+) {
+    let ui = app.as_weak();
+
+    std::thread::spawn(move || {
+        let Ok(mut client) = velune::net::Client::new() else {
+            return;
+        };
+
+        for (index, path, url) in jobs {
+            if generation.load(std::sync::atomic::Ordering::Relaxed) != generation_id {
+                return;
+            }
+
+            let Some(artwork) = velune::providers::artwork::load(&mut client, &url) else {
+                continue;
+            };
+
+            let generation = generation.clone();
+
+            let _ = ui.upgrade_in_event_loop(move |app| {
+                if generation.load(std::sync::atomic::Ordering::Relaxed) != generation_id {
+                    return;
+                }
+
+                let model = app.get_online_tracks();
+
+                let Some(mut row) = model.row_data(index) else {
+                    return;
+                };
+
+                if row.path.as_str() != path {
+                    return;
+                }
+
+                let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                    &artwork.pixels,
+                    artwork.width,
+                    artwork.height,
+                );
+
+                row.artwork = slint::Image::from_rgba8(pixels);
+                row.has_artwork = true;
+
+                model.set_row_data(index, row);
+            });
+        }
     });
 }
