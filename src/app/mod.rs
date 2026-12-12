@@ -3,11 +3,22 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub dark_mode: bool,
     pub music_folder: String,
+    pub volume: f32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            dark_mode: false,
+            music_folder: String::new(),
+            volume: 35.0,
+        }
+    }
 }
 
 fn path() -> Option<PathBuf> {

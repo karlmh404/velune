@@ -164,3 +164,30 @@ pub fn register(id: &str) -> io::Result<()> {
 
     Ok(())
 }
+
+static PREFETCH_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn prefetch(id: String) {
+    use std::sync::atomic::Ordering;
+
+    if !valid_id(&id) {
+        return;
+    }
+
+    if PREFETCH_BUSY.swap(true, Ordering::AcqRel) {
+        return;
+    }
+
+    std::thread::spawn(move || {
+        struct Reset;
+
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                PREFETCH_BUSY.store(false, std::sync::atomic::Ordering::Release);
+            }
+        }
+
+        let _reset = Reset;
+        let _ = resolve(&id);
+    });
+}

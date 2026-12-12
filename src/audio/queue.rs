@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Queue {
     tracks: Vec<PathBuf>,
     current: Option<usize>,
@@ -26,6 +26,11 @@ impl Queue {
 
     pub fn current(&self) -> Option<&PathBuf> {
         self.current.and_then(|i| self.tracks.get(i))
+    }
+
+    pub fn peek_next(&self) -> Option<PathBuf> {
+        let mut preview = self.clone();
+        preview.advance()
     }
 
     pub fn advance(&mut self) -> Option<PathBuf> {

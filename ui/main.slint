@@ -1,5 +1,6 @@
+import { PlayerSlider } from "components/player-slider.slint";
 import { SongRow } from "components/song-row.slint";
-import { Slider, ListView, ScrollView } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Action, Navigation, IconButton, MusicCard } from "components/controls.slint";
 
 export struct LibraryTrack {
@@ -69,6 +70,7 @@ export component MainWindow inherits Window {
 
     callback toggle-favorite(string);
     callback select-track(string);
+    callback prepare-next();
     in-out property <[bool]> online-favorite-flags;
     in-out property <[bool]> recent-favorite-flags;
     in-out property <[bool]> local-favorite-flags;
@@ -1140,13 +1142,16 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    Slider {
+                    PlayerSlider {
+                        accent: root.accent;
+                        track-color: root.selected;
                         horizontal-stretch: 1;
                         minimum: 0;
                         maximum: 100;
                         value <=> root.volume;
 
                         changed(value) => {
+                            root.volume = value;
                             root.volume-changed(value);
                         }
                     }
@@ -1168,7 +1173,9 @@ export component MainWindow inherits Window {
                     vertical-alignment: center;
                 }
 
-                Slider {
+                PlayerSlider {
+                        accent: root.accent;
+                        track-color: root.selected;
                     horizontal-stretch: 1;
                     minimum: 0;
                     maximum: root.duration-secs > 0

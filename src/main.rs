@@ -166,6 +166,21 @@ fn main() -> Result<(), slint::PlatformError> {
     let playback_generation = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
 
     let queue = Rc::new(RefCell::new(Queue::default()));
+
+    {
+        let queue = queue.clone();
+
+        app.on_prepare_next(move || {
+            let next = queue.borrow().peek_next();
+
+            if let Some(path) = next {
+                if let Some(id) = path.to_string_lossy().strip_prefix("ytm:song:") {
+                    velune::providers::resolver::prefetch(id.to_owned());
+                }
+            }
+        });
+    }
+
     let queue_navigation = Rc::new(std::cell::Cell::new(false));
 
     let online_queue = Rc::new(RefCell::new(Vec::<LibraryTrack>::new()));
@@ -1213,6 +1228,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let settings = velune::app::Settings::load();
 
     app.set_dark_mode(settings.dark_mode);
+    app.set_volume(settings.volume.clamp(0.0, 100.0));
 
     if !settings.music_folder.is_empty() {
         app.set_music_folder(settings.music_folder.into());
@@ -1285,13 +1301,16 @@ fn main() -> Result<(), slint::PlatformError> {
         app.invoke_open_file(path.into());
     }
 
-    app.run()
+    let result = app.run();
+    save_settings(&app);
+    result
 }
 
 fn start_timer(timer: &Rc<Timer>, player: &Rc<RefCell<Option<Player>>>, app: &MainWindow) {
     let player = player.clone();
     let ui = app.as_weak();
     let timer_ref = Rc::downgrade(timer);
+    let prepared = std::cell::Cell::new(false);
 
     timer.start(TimerMode::Repeated, Duration::from_millis(500), move || {
         let Some(app) = ui.upgrade() else {
@@ -1315,6 +1334,15 @@ fn start_timer(timer: &Rc<Timer>, player: &Rc<RefCell<Option<Player>>>, app: &Ma
             }
         };
 
+        if !finished && !app.get_connecting() && !prepared.get() {
+            let remaining = app.get_duration_secs() - app.get_position();
+
+            if remaining > 0.0 && remaining <= 45.0 {
+                prepared.set(true);
+                app.invoke_prepare_next();
+            }
+        }
+
         if finished && app.get_connecting() {
             return;
         }
@@ -1333,6 +1361,7 @@ fn save_settings(app: &MainWindow) {
     let settings = velune::app::Settings {
         dark_mode: app.get_dark_mode(),
         music_folder: app.get_music_folder().to_string(),
+        volume: app.get_volume(),
     };
 
     if let Err(error) = settings.save() {

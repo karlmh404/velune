@@ -1,0 +1,88 @@
+export component PlayerSlider inherits Rectangle {
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in-out property <float> value: 0;
+    in property <bool> enabled: true;
+    in property <color> accent;
+    in property <color> track-color;
+
+    callback changed(float);
+    callback released(float);
+
+    property <float> preview-value: 0;
+
+    property <float> displayed-value:
+        hit.pressed ? preview-value : value;
+
+    property <float> fraction:
+        max(0, min(1,
+            (displayed-value - minimum)
+            / max(0.001, maximum - minimum)
+        ));
+
+    height: 24px;
+    min-width: 40px;
+    horizontal-stretch: 1;
+
+    Rectangle {
+        x: 7px;
+        width: parent.width - 14px;
+        height: 4px;
+        y: (parent.height - self.height) / 2;
+        border-radius: 2px;
+        background: root.track-color;
+
+        Rectangle {
+            width: parent.width * root.fraction;
+            height: parent.height;
+            border-radius: 2px;
+            background: root.accent;
+        }
+    }
+
+    Rectangle {
+        width: hit.pressed ? 14px : 10px;
+        height: self.width;
+        border-radius: self.width / 2;
+        x: 7px + (parent.width - 14px) * root.fraction
+            - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        background: root.accent;
+        opacity: root.enabled ? 1 : 0.4;
+    }
+
+    hit := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left {
+                if event.kind == PointerEventKind.down {
+                    root.preview-value = root.minimum
+                        + max(0, min(1,
+                            (self.mouse-x - 7px)
+                            / max(1px, self.width - 14px)
+                        )) * (root.maximum - root.minimum);
+
+                    root.changed(root.preview-value);
+                }
+
+                if event.kind == PointerEventKind.up {
+                    root.released(root.preview-value);
+                }
+            }
+        }
+
+        moved => {
+            if self.pressed {
+                root.preview-value = root.minimum
+                    + max(0, min(1,
+                        (self.mouse-x - 7px)
+                        / max(1px, self.width - 14px)
+                    )) * (root.maximum - root.minimum);
+
+                root.changed(root.preview-value);
+            }
+        }
+    }
+}
