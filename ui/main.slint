@@ -70,6 +70,15 @@ export component MainWindow inherits Window {
 
     callback toggle-favorite(string);
     callback select-track(string);
+
+    callback refresh-queue();
+    callback queue-play(int);
+    callback queue-remove(int);
+    callback queue-move(int, int);
+
+    in-out property <[LibraryTrack]> queue-tracks;
+    in-out property <int> queue-count: 0;
+
     callback cancel-pending();
     callback prepare-next();
     in-out property <[bool]> online-favorite-flags;
@@ -191,6 +200,20 @@ export component MainWindow inherits Window {
                         font-size: 10px;
                         font-weight: 600;
                         color: root.secondary;
+                    }
+
+                    Navigation {
+                        icon: @image-url("icons/queue.svg");
+                        label: "Queue";
+                        selected: root.page == 5;
+                        ink: root.foreground;
+                        active-fill: root.selected;
+                        hover-fill: root.hover;
+
+                        clicked => {
+                            root.refresh-queue();
+                            root.page = 5;
+                        }
                     }
 
                     Navigation {
@@ -922,6 +945,158 @@ export component MainWindow inherits Window {
             root.toggle-favorite(track.path);
         }
     }
+                    }
+                }
+
+
+                if root.page == 5: VerticalLayout {
+                    spacing: 16px;
+
+                    Text {
+                        text: "Playback queue";
+                        color: root.foreground;
+                        font-size: 30px;
+                        font-weight: 700;
+                    }
+
+                    Text {
+                        text: "\{root.queue-count} tracks";
+                        color: root.secondary;
+                        font-size: 13px;
+                    }
+
+                    if root.queue-count == 0: VerticalLayout {
+                        alignment: center;
+                        spacing: 12px;
+
+                        Text {
+                            text: "Your queue is empty";
+                            color: root.foreground;
+                            font-size: 23px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                        }
+
+                        Text {
+                            text: "Play a song to start listening.";
+                            color: root.secondary;
+                            horizontal-alignment: center;
+                        }
+
+                        Action {
+                            label: "Explore music";
+                            ink: root.foreground;
+                            fill: root.hover;
+                            hover-fill: root.selected;
+                            clicked => { root.page = 3; }
+                        }
+                    }
+
+                    if root.queue-count > 0: ListView {
+                        for track[i] in root.queue-tracks: Rectangle {
+                            height: 66px;
+
+                            HorizontalLayout {
+                                spacing: 4px;
+                                padding-right: 20px;
+
+                                SongRow {
+                                    horizontal-stretch: 1;
+                                    title: track.title;
+                                    artist: track.artist;
+                                    duration: track.duration;
+                                    artwork: track.artwork;
+                                    has-artwork: track.has_artwork;
+                                    playable: track.playable;
+
+                                    active: root.has-track
+                                        && root.file-path == track.path;
+
+                                    playing: root.playing;
+
+                                    loading: root.connecting
+                                        && root.pending-path == track.path;
+
+                                    show-favorite: false;
+
+                                    ink: root.foreground;
+                                    secondary: root.secondary;
+                                    accent: root.accent;
+                                    selected-fill: root.selected;
+                                    hover-fill: root.hover;
+
+                                    activated => {
+                                        if root.pending-path == track.path
+                                            && root.connecting {
+                                            root.cancel-pending();
+                                        } else if root.file-path == track.path
+                                            && root.has-track {
+                                            root.toggle-playback();
+                                        } else {
+                                            root.queue-play(i);
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    width: 30px;
+
+                                    Action {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 30px;
+                                        min-width: 30px;
+                                        label: "↑";
+                                        ink: root.secondary;
+                                        hover-fill: root.hover;
+                                        enabled: i > 0 && !root.connecting;
+
+                                        clicked => {
+                                            root.queue-move(i, i - 1);
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    width: 30px;
+
+                                    Action {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 30px;
+                                        min-width: 30px;
+                                        label: "↓";
+                                        ink: root.secondary;
+                                        hover-fill: root.hover;
+
+                                        enabled: i + 1 < root.queue-count
+                                            && !root.connecting;
+
+                                        clicked => {
+                                            root.queue-move(i, i + 1);
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    width: 30px;
+
+                                    Action {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 30px;
+                                        min-width: 30px;
+                                        label: "×";
+                                        ink: root.secondary;
+                                        hover-fill: root.hover;
+
+                                        enabled: root.file-path != track.path
+                                            && !root.connecting;
+
+                                        clicked => {
+                                            root.queue-remove(i);
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 

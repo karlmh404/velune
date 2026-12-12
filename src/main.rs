@@ -213,6 +213,74 @@ fn main() -> Result<(), slint::PlatformError> {
     let queue_navigation = Rc::new(std::cell::Cell::new(false));
 
     let online_queue = Rc::new(RefCell::new(Vec::<LibraryTrack>::new()));
+
+    {
+        let queue = queue.clone();
+        let online_queue = online_queue.clone();
+        let ui = app.as_weak();
+
+        app.on_refresh_queue(move || {
+            if let Some(app) = ui.upgrade() {
+                refresh_queue(&app, &queue.borrow(), &online_queue.borrow());
+            }
+        });
+    }
+
+    {
+        let queue = queue.clone();
+        let navigation = queue_navigation.clone();
+        let ui = app.as_weak();
+
+        app.on_queue_play(move |index| {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+
+            if index < 0 {
+                return;
+            }
+
+            let path = queue.borrow_mut().select(index as usize);
+
+            if let Some(path) = path {
+                navigation.set(true);
+                app.invoke_open_file(path.to_string_lossy().as_ref().into());
+                navigation.set(false);
+                app.invoke_refresh_queue();
+            }
+        });
+    }
+
+    {
+        let queue = queue.clone();
+        let ui = app.as_weak();
+
+        app.on_queue_remove(move |index| {
+            if index >= 0 && queue.borrow_mut().remove(index as usize) {
+                velune::audio::prepared::invalidate();
+
+                if let Some(app) = ui.upgrade() {
+                    app.invoke_refresh_queue();
+                }
+            }
+        });
+    }
+
+    {
+        let queue = queue.clone();
+        let ui = app.as_weak();
+
+        app.on_queue_move(move |from, to| {
+            if from >= 0 && to >= 0 && queue.borrow_mut().move_item(from as usize, to as usize) {
+                velune::audio::prepared::invalidate();
+
+                if let Some(app) = ui.upgrade() {
+                    app.invoke_refresh_queue();
+                }
+            }
+        });
+    }
+
     let search_timer = Rc::new(Timer::default());
     let artwork_generation = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
 
@@ -869,6 +937,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         }
                     }
                     app.invoke_record_history();
+                    app.invoke_refresh_queue();
                     app.set_playing(true);
 
                     start_timer(&timer, &player, &app);
@@ -1184,6 +1253,7 @@ fn main() -> Result<(), slint::PlatformError> {
                             }
                         }
                         app.invoke_record_history();
+                        app.invoke_refresh_queue();
                         app.set_playing(true);
                         app.set_status("Playing".into());
                         app.set_online_status(
@@ -1469,6 +1539,7 @@ fn load_track_details(app: &MainWindow, path: String) {
                 }
             }
             app.invoke_record_history();
+            app.invoke_refresh_queue();
 
             if let Some(cover) = cover {
                 let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
@@ -1681,4 +1752,55 @@ fn warm_idle_track(app: &MainWindow, model: slint::ModelRc<LibraryTrack>) {
     }) {
         velune::audio::prepared::prepare(id);
     }
+}
+
+fn refresh_queue(app: &MainWindow, queue: &Queue, online: &[LibraryTrack]) {
+    let tracks = app.get_tracks();
+    let recent = app.get_recent_tracks();
+    let favorites = app.get_favorite_tracks();
+
+    let rows = queue
+        .snapshot()
+        .into_iter()
+        .map(|path| {
+            let key = path.to_string_lossy();
+
+            let existing = online
+                .iter()
+                .cloned()
+                .chain(tracks.iter())
+                .chain(recent.iter())
+                .chain(favorites.iter())
+                .find(|row| row.path.as_str() == key.as_ref());
+
+            if let Some(mut row) = existing {
+                if !row.has_artwork {
+                    if let Some(cover) = cached_track_image(key.as_ref()) {
+                        row.artwork = cover;
+                        row.has_artwork = true;
+                    }
+                }
+
+                return row;
+            }
+
+            LibraryTrack {
+                title: path
+                    .file_stem()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("Unknown track")
+                    .into(),
+                artist: "".into(),
+                album: "".into(),
+                duration: "".into(),
+                path: key.as_ref().into(),
+                artwork: slint::Image::default(),
+                has_artwork: false,
+                playable: path.is_file(),
+            }
+        })
+        .collect::<Vec<_>>();
+
+    app.set_queue_count(rows.len() as i32);
+    app.set_queue_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
 }

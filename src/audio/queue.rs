@@ -96,6 +96,66 @@ impl Queue {
         self.history.clear();
     }
 
+    pub fn snapshot(&self) -> Vec<PathBuf> {
+        self.tracks.clone()
+    }
+
+    pub fn select(&mut self, index: usize) -> Option<PathBuf> {
+        if index >= self.tracks.len() {
+            return None;
+        }
+
+        if let Some(current) = self.current {
+            if current != index {
+                self.history.push(current);
+            }
+        }
+
+        self.current = Some(index);
+        self.current().cloned()
+    }
+
+    pub fn remove(&mut self, index: usize) -> bool {
+        if index >= self.tracks.len() || self.current == Some(index) {
+            return false;
+        }
+
+        self.tracks.remove(index);
+
+        if let Some(current) = self.current {
+            if current > index {
+                self.current = Some(current - 1);
+            }
+        }
+
+        self.history.clear();
+        true
+    }
+
+    pub fn move_item(&mut self, from: usize, to: usize) -> bool {
+        if from >= self.tracks.len() || to >= self.tracks.len() || from == to {
+            return false;
+        }
+
+        let item = self.tracks.remove(from);
+        self.tracks.insert(to, item);
+
+        self.current = self.current.map(|current| {
+            if current == from {
+                to
+            } else if from < current && current <= to {
+                current - 1
+            } else if to <= current && current < from {
+                current + 1
+            } else {
+                current
+            }
+        });
+
+        self.history.clear();
+        true
+    }
+
     pub fn len(&self) -> usize {
         self.tracks.len()
     }
