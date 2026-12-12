@@ -1310,7 +1310,9 @@ fn start_timer(timer: &Rc<Timer>, player: &Rc<RefCell<Option<Player>>>, app: &Ma
     let player = player.clone();
     let ui = app.as_weak();
     let timer_ref = Rc::downgrade(timer);
-    let prepared = std::cell::Cell::new(false);
+
+    let prepared_early = std::cell::Cell::new(false);
+    let prepared_late = std::cell::Cell::new(false);
 
     timer.start(TimerMode::Repeated, Duration::from_millis(500), move || {
         let Some(app) = ui.upgrade() else {
@@ -1334,11 +1336,15 @@ fn start_timer(timer: &Rc<Timer>, player: &Rc<RefCell<Option<Player>>>, app: &Ma
             }
         };
 
-        if !finished && !app.get_connecting() && !prepared.get() {
-            let remaining = app.get_duration_secs() - app.get_position();
+        if !finished && !app.get_connecting() && app.get_playing() {
+            let position = app.get_position();
+            let remaining = app.get_duration_secs() - position;
 
-            if remaining > 0.0 && remaining <= 45.0 {
-                prepared.set(true);
+            if position >= 5.0 && remaining > 0.0 && !prepared_early.get() {
+                prepared_early.set(true);
+                app.invoke_prepare_next();
+            } else if remaining > 0.0 && remaining <= 45.0 && !prepared_late.get() {
+                prepared_late.set(true);
                 app.invoke_prepare_next();
             }
         }

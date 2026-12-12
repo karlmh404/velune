@@ -39,7 +39,14 @@ impl Player {
     }
 
     pub fn prepare_url(url: &str) -> Result<Decoder<prefetch::Reader>, Box<dyn Error>> {
+        let started = std::time::Instant::now();
         let stream = prefetch::Reader::open(url)?;
+
+        eprintln!(
+            "[Playback] Initial buffer: {:.2}s",
+            started.elapsed().as_secs_f32()
+        );
+
         let length = stream.len();
 
         let source = Decoder::builder()
@@ -47,6 +54,11 @@ impl Player {
             .with_byte_len(length)
             .with_seekable(true)
             .build()?;
+
+        eprintln!(
+            "[Playback] Decoder ready: {:.2}s",
+            started.elapsed().as_secs_f32()
+        );
 
         Ok(source)
     }

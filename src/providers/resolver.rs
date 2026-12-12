@@ -63,7 +63,6 @@ fn resolve_fresh(id: &str) -> io::Result<String> {
             "node",
             "--socket-timeout",
             "10",
-            "--no-cache-dir",
             "-f",
             "140/bestaudio[ext=m4a][acodec^=mp4a.40.2][protocol=https]",
             "--dump-single-json",
