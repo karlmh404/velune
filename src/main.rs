@@ -15,6 +15,29 @@ fn format_time(position: Duration) -> String {
 
 fn main() -> Result<(), slint::PlatformError> {
     let app = MainWindow::new()?;
+
+    {
+        let ui = app.as_weak();
+
+        app.on_select_track(move |path| {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+
+            if app.get_connecting() && app.get_pending_path() == path {
+                app.invoke_stop_playback();
+                return;
+            }
+
+            if !app.get_connecting() && app.get_has_track() && app.get_file_path() == path {
+                app.invoke_toggle_playback();
+                return;
+            }
+
+            app.invoke_open_file(path);
+        });
+    }
+
     app.window()
         .set_size(slint::LogicalSize::new(1100.0, 680.0));
 
@@ -113,6 +136,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 .iter()
                 .chain(app.get_tracks().iter())
                 .chain(app.get_favorite_tracks().iter())
+                .chain(app.get_recent_tracks().iter())
                 .find(|row| row.path == path);
 
             let Some(track) = track else {
@@ -200,11 +224,13 @@ fn main() -> Result<(), slint::PlatformError> {
                 app.set_catalog_open(false);
                 app.set_catalog_loading(false);
                 app.set_online_tracks(slint::ModelRc::default());
+                refresh_favorite_flags(&app);
             }
 
             if query.is_empty() {
                 generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 app.set_online_tracks(slint::ModelRc::default());
+                refresh_favorite_flags(&app);
                 app.set_online_status("Search for music".into());
                 return;
             }
@@ -281,6 +307,10 @@ fn main() -> Result<(), slint::PlatformError> {
                 let _ = ui.upgrade_in_event_loop(move |app| {
                     app.set_online_loading(false);
 
+                    if generation.load(std::sync::atomic::Ordering::Relaxed) != generation_id {
+                        return;
+                    }
+
                     if app.get_search_category() != category
                         || app.get_search().as_str().trim() != query
                     {
@@ -313,6 +343,7 @@ fn main() -> Result<(), slint::PlatformError> {
                                 .collect::<Vec<_>>();
 
                             app.set_online_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
+                            refresh_favorite_flags(&app);
 
                             load_online_artwork(
                                 &app,
@@ -402,6 +433,7 @@ fn main() -> Result<(), slint::PlatformError> {
             app.set_catalog_cover(selected.artwork);
             app.set_catalog_has_cover(selected.has_artwork);
             app.set_online_tracks(slint::ModelRc::default());
+            refresh_favorite_flags(&app);
             app.set_online_status("Loading...".into());
 
             let request = generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
@@ -469,6 +501,7 @@ fn main() -> Result<(), slint::PlatformError> {
                             app.set_online_status(format!("{} items", rows.len()).into());
 
                             app.set_online_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
+                            refresh_favorite_flags(&app);
 
                             load_online_artwork(&app, jobs, generation.clone(), request);
                         }
@@ -509,6 +542,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 app.set_online_status(format!("{} items", rows.len()).into());
 
                 app.set_online_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
+                refresh_favorite_flags(&app);
             } else {
                 app.set_catalog_open(false);
                 app.invoke_online_search(app.get_search());
@@ -552,6 +586,14 @@ fn main() -> Result<(), slint::PlatformError> {
                 return;
             }
 
+            if app.get_connecting() && app.get_pending_path().as_str() == path {
+                return;
+            }
+
+            app.set_playback_error("".into());
+            app.set_pending_path("".into());
+            app.set_pending_title("".into());
+
             playback_generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 
             app.set_connecting(false);
@@ -559,10 +601,6 @@ fn main() -> Result<(), slint::PlatformError> {
             if let Some(id) = path.strip_prefix("ytm:song:")
                 && velune::providers::resolver::valid_id(id)
             {
-                if app.get_connecting() {
-                    return;
-                }
-
                 let from_queue = queue_navigation.replace(false);
 
                 let rows = if from_queue {
@@ -603,7 +641,8 @@ fn main() -> Result<(), slint::PlatformError> {
                         *online_queue.borrow_mut() = rows;
                     }
 
-                    timer.stop();
+                    app.set_pending_path(path.into());
+                    app.set_pending_title(track.title.clone());
                     app.set_connecting(true);
                     app.set_online_status("Connecting...".into());
 
@@ -617,6 +656,10 @@ fn main() -> Result<(), slint::PlatformError> {
                     let request = generation.load(std::sync::atomic::Ordering::Relaxed);
 
                     std::thread::spawn(move || {
+                        if generation.load(std::sync::atomic::Ordering::Relaxed) != request {
+                            return;
+                        }
+
                         let result = velune::providers::resolver::resolve(&id);
 
                         let _ = ui.upgrade_in_event_loop(move |app| {
@@ -637,6 +680,7 @@ fn main() -> Result<(), slint::PlatformError> {
                                     app.set_connecting(false);
                                     app.set_online_status(error.to_string().into());
                                     app.invoke_stop_playback();
+                                    app.set_playback_error(error.to_string().into());
                                 }
                             }
                         });
@@ -658,10 +702,6 @@ fn main() -> Result<(), slint::PlatformError> {
                     app.set_online_status("Invalid track".into());
                     return;
                 };
-
-                if app.get_connecting() {
-                    return;
-                }
 
                 let rows = if from_queue {
                     online_queue.borrow().clone()
@@ -685,78 +725,27 @@ fn main() -> Result<(), slint::PlatformError> {
                     return;
                 };
 
+                if !from_queue {
+                    let paths = rows
+                        .iter()
+                        .map(|row| row.path.as_str().into())
+                        .collect::<Vec<std::path::PathBuf>>();
+
+                    let index = rows
+                        .iter()
+                        .position(|row| row.path.as_str() == path)
+                        .unwrap_or(0);
+
+                    queue.borrow_mut().replace(paths, index);
+                    *online_queue.borrow_mut() = rows;
+                }
+
+                app.set_pending_path(path.into());
+                app.set_pending_title(track.title.clone());
                 app.set_connecting(true);
                 app.set_online_status("Connecting...".into());
 
-                let result = (|| {
-                    let mut state = player.borrow_mut();
-
-                    if let Some(current) = state.as_ref() {
-                        current.play_url(&url)?;
-                    } else {
-                        let next = Player::new()?;
-                        next.volume(app.get_volume() / 100.0);
-                        next.play_url(&url)?;
-                        *state = Some(next);
-                    }
-
-                    Ok::<Duration, Box<dyn std::error::Error>>(
-                        state
-                            .as_ref()
-                            .and_then(Player::duration)
-                            .unwrap_or_default(),
-                    )
-                })();
-
-                app.set_connecting(false);
-
-                match result {
-                    Ok(duration) => {
-                        if !from_queue {
-                            let paths = rows
-                                .iter()
-                                .map(|row| row.path.as_str().into())
-                                .collect::<Vec<std::path::PathBuf>>();
-
-                            let index = rows
-                                .iter()
-                                .position(|row| row.path.as_str() == path)
-                                .unwrap_or(0);
-
-                            queue.borrow_mut().replace(paths, index);
-                            *online_queue.borrow_mut() = rows;
-                        }
-
-                        app.set_file_path(path.into());
-                        app.set_track_title(track.title);
-                        app.set_track_artist(track.artist);
-                        app.set_track_cover(slint::Image::default());
-                        app.set_has_cover(false);
-                        app.set_position(0.0);
-                        app.set_elapsed("0:00".into());
-                        app.set_duration_secs(duration.as_secs_f32());
-                        app.set_duration_label(format_time(duration).into());
-                        app.set_has_track(true);
-                        if !app.get_has_cover() {
-                            if let Some(cover) = cached_track_image(app.get_file_path().as_str()) {
-                                app.set_track_cover(cover);
-                                app.set_has_cover(true);
-                            }
-                        }
-                        app.invoke_record_history();
-                        app.set_playing(true);
-                        app.set_status("Playing".into());
-                        app.set_online_status("Audius · Ready".into());
-
-                        start_timer(&timer, &player, &app);
-                    }
-                    Err(error) => {
-                        app.set_online_status(error.to_string().into());
-                        if from_queue {
-                            app.invoke_stop_playback();
-                        }
-                    }
-                }
+                app.invoke_resolved_stream(url.into(), path.into(), track.title, track.artist);
 
                 return;
             }
@@ -885,6 +874,8 @@ fn main() -> Result<(), slint::PlatformError> {
 
             if let Some(app) = ui.upgrade() {
                 app.set_connecting(false);
+                app.set_pending_path("".into());
+                app.set_pending_title("".into());
             }
 
             timer.stop();
@@ -901,6 +892,11 @@ fn main() -> Result<(), slint::PlatformError> {
                 app.set_duration_secs(0.0);
                 app.set_duration_label("0:00".into());
                 app.set_status("Stopped".into());
+                app.set_track_title("Nothing playing".into());
+                app.set_track_artist("".into());
+                app.set_has_cover(false);
+                app.set_track_cover(slint::Image::default());
+                app.set_file_path("".into());
             }
         });
     }
@@ -1086,6 +1082,8 @@ fn main() -> Result<(), slint::PlatformError> {
 
                 retained_timer.stop();
                 app.set_connecting(false);
+                app.set_pending_path("".into());
+                app.set_pending_title("".into());
 
                 let result = result.and_then(|source| {
                     let mut state = player.borrow_mut();
@@ -1131,13 +1129,21 @@ fn main() -> Result<(), slint::PlatformError> {
                         app.invoke_record_history();
                         app.set_playing(true);
                         app.set_status("Playing".into());
-                        app.set_online_status("YouTube Music".into());
+                        app.set_online_status(
+                            if path.as_str().starts_with("audius:") {
+                                "Audius"
+                            } else {
+                                "YouTube Music"
+                            }
+                            .into(),
+                        );
 
                         start_timer(&timer, &player, &app);
                     }
                     Err(error) => {
-                        app.set_online_status(error.into());
+                        app.set_online_status(error.clone().into());
                         app.invoke_stop_playback();
+                        app.set_playback_error(error.into());
                     }
                 }
             });
@@ -1309,6 +1315,10 @@ fn start_timer(timer: &Rc<Timer>, player: &Rc<RefCell<Option<Player>>>, app: &Ma
             }
         };
 
+        if finished && app.get_connecting() {
+            return;
+        }
+
         if finished {
             if let Some(timer) = timer_ref.upgrade() {
                 timer.stop();
@@ -1354,6 +1364,7 @@ fn filter_library(app: &MainWindow, songs: &[velune::library::Song], query: &str
         .collect();
 
     app.set_tracks(slint::ModelRc::new(slint::VecModel::from(tracks)));
+    refresh_favorite_flags(&app);
 }
 
 fn load_track_details(app: &MainWindow, path: String) {
@@ -1366,7 +1377,7 @@ fn load_track_details(app: &MainWindow, path: String) {
         let cover = velune::library::metadata::cover(file);
 
         let _ = ui.upgrade_in_event_loop(move |app| {
-            if app.get_file_path().as_str() != path {
+            if !app.get_has_track() || app.get_file_path().as_str() != path {
                 return;
             }
 
@@ -1481,6 +1492,7 @@ fn refresh_favorites(app: &MainWindow, favorites: &velune::library::favorites::F
         .collect::<Vec<_>>();
 
     app.set_favorite_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
+    refresh_favorite_flags(&app);
 
     app.set_favorite_count(favorites.items.len() as i32);
 }
@@ -1513,18 +1525,65 @@ fn refresh_history(app: &MainWindow, history: &velune::library::history::History
         .collect::<Vec<_>>();
 
     app.set_recent_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
+    refresh_favorite_flags(&app);
 
     app.set_recent_count(history.items.len() as i32);
 }
 
+thread_local! {
+    static COVER_CACHE: RefCell<
+        std::collections::VecDeque<(String, slint::Image)>
+    > = RefCell::new(std::collections::VecDeque::new());
+}
+
 fn cached_track_image(path: &str) -> Option<slint::Image> {
-    let cover = velune::providers::artwork::cached(path)?;
+    COVER_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
 
-    let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
-        &cover.pixels,
-        cover.width,
-        cover.height,
-    );
+        if let Some(index) = cache.iter().position(|(key, _)| key == path) {
+            let entry = cache.remove(index)?;
+            let image = entry.1.clone();
+            cache.push_back(entry);
+            return Some(image);
+        }
 
-    Some(slint::Image::from_rgba8(pixels))
+        let cover = velune::providers::artwork::cached(path)?;
+
+        let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+            &cover.pixels,
+            cover.width,
+            cover.height,
+        );
+
+        let image = slint::Image::from_rgba8(pixels);
+
+        while cache.len() >= 48 {
+            cache.pop_front();
+        }
+
+        cache.push_back((path.to_owned(), image.clone()));
+
+        Some(image)
+    })
+}
+
+fn refresh_favorite_flags(app: &MainWindow) {
+    let saved = app
+        .get_favorite_tracks()
+        .iter()
+        .map(|row| row.path.to_string())
+        .collect::<std::collections::HashSet<_>>();
+
+    let flags = |model: slint::ModelRc<LibraryTrack>| {
+        slint::ModelRc::new(slint::VecModel::from(
+            model
+                .iter()
+                .map(|row| saved.contains(row.path.as_str()))
+                .collect::<Vec<_>>(),
+        ))
+    };
+
+    app.set_online_favorite_flags(flags(app.get_online_tracks()));
+    app.set_recent_favorite_flags(flags(app.get_recent_tracks()));
+    app.set_local_favorite_flags(flags(app.get_tracks()));
 }

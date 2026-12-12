@@ -1,3 +1,4 @@
+import { SongRow } from "components/song-row.slint";
 import { Slider, ListView, ScrollView } from "std-widgets.slint";
 import { Action, Navigation, IconButton, MusicCard } from "components/controls.slint";
 
@@ -47,6 +48,10 @@ export component MainWindow inherits Window {
     in-out property <bool> online-loading: false;
     in-out property <string> online-status: "Search for music";
     in-out property <bool> connecting: false;
+    in-out property <string> pending-path: "";
+    in-out property <string> pending-title: "";
+    in-out property <string> playback-error: "";
+
 
     callback online-search(string);
 
@@ -63,6 +68,11 @@ export component MainWindow inherits Window {
 
 
     callback toggle-favorite(string);
+    callback select-track(string);
+    in-out property <[bool]> online-favorite-flags;
+    in-out property <[bool]> recent-favorite-flags;
+    in-out property <[bool]> local-favorite-flags;
+
     in-out property <[LibraryTrack]> favorite-tracks;
     in-out property <int> favorite-count: 0;
 
@@ -266,10 +276,10 @@ export component MainWindow inherits Window {
                             single-line: true;
 
                             edited => {
-                                if root.page != 3 {
-                                    root.page = 1;
+                                if root.page == 1 {
                                     root.search-changed(self.text);
                                 } else {
+                                    root.page = 3;
                                     root.schedule-search();
                                 }
                             }
@@ -452,92 +462,32 @@ export component MainWindow inherits Window {
                     }
 
                     if root.recent-count > 0: ListView {
-                        for track[i] in root.recent-tracks: Rectangle {
-                            height: 64px;
-                            border-radius: 8px;
-                            background: root.has-track
-                                && root.file-path == track.path
-                                ? root.selected
-                                : recent-hit.has-hover
-                                    ? root.hover : transparent;
+                        for track[i] in root.recent-tracks: SongRow {
+        title: track.title;
+        artist: track.artist;
+        duration: track.duration;
+        artwork: track.artwork;
+        has-artwork: track.has_artwork;
+        playable: track.playable || root.catalog-open;
+        active: root.has-track && root.file-path == track.path;
+        playing: root.playing;
+        loading: root.connecting && root.pending-path == track.path;
+        favorite: root.recent-favorite-flags[i];
+        show-favorite: track.playable;
+        ink: root.foreground;
+        secondary: root.secondary;
+        accent: root.accent;
+        selected-fill: root.selected;
+        hover-fill: root.hover;
 
-                            recent-hit := TouchArea {
-                                enabled: track.playable && !root.connecting;
-                                mouse-cursor: pointer;
-                                clicked => {
-                                    root.open-file(track.path);
-                                }
-                            }
+        activated => {
+            root.select-track(track.path);
+        }
 
-                            HorizontalLayout {
-                                padding-left: 12px;
-                                padding-right: 30px;
-                                spacing: 14px;
-
-                                Rectangle {
-                                    width: 44px;
-                                    height: 44px;
-                                    border-radius: 7px;
-                                    background: root.selected;
-
-                                    if track.has_artwork: Image {
-                                        source: track.artwork;
-                                        width: parent.width;
-                                        height: parent.height;
-                                        image-fit: cover;
-                                    }
-
-                                    if !track.has_artwork: Image {
-                                        source: @image-url("icons/music.svg");
-                                        colorize: root.secondary;
-                                        width: 22px;
-                                        height: 22px;
-                                        x: (parent.width - self.width) / 2;
-                                        y: (parent.height - self.height) / 2;
-                                    }
-                                }
-
-                                VerticalLayout {
-                                    alignment: center;
-                                    horizontal-stretch: 1;
-                                    spacing: 4px;
-
-                                    Text {
-                                        text: track.title;
-                                        color: root.foreground;
-                                        font-size: 14px;
-                                        font-weight: 500;
-                                        overflow: elide;
-                                    }
-
-                                    Text {
-                                        text: track.artist;
-                                        color: root.secondary;
-                                        font-size: 12px;
-                                        overflow: elide;
-                                    }
-                                }
-
-                                Text {
-                                    width: 45px;
-                                    text: track.duration;
-                                    color: root.secondary;
-                                    font-size: 12px;
-                                    vertical-alignment: center;
-                                }
-
-                                IconButton {
-                                    icon: @image-url("icons/play.svg");
-                                    ink: root.foreground;
-                                    enabled: track.playable;
-                                    hover-fill: root.selected;
-
-                                    clicked => {
-                                        root.open-file(track.path);
-                                    }
-                                }
-                            }
-                        }
+        favorite-clicked => {
+            root.toggle-favorite(track.path);
+        }
+    }
                     }
                 }
 
@@ -610,96 +560,32 @@ export component MainWindow inherits Window {
                         }
 
                         ListView {
-                            for track[i] in root.tracks: Rectangle {
-                                height: 54px;
-                                background: root.has-track && root.file-path == track.path
-                                    ? root.selected
-                                    : hit.has-hover ? root.hover : transparent;
+                            for track[i] in root.tracks: SongRow {
+        title: track.title;
+        artist: track.artist;
+        duration: track.duration;
+        artwork: track.artwork;
+        has-artwork: track.has_artwork;
+        playable: track.playable || root.catalog-open;
+        active: root.has-track && root.file-path == track.path;
+        playing: root.playing;
+        loading: root.connecting && root.pending-path == track.path;
+        favorite: root.local-favorite-flags[i];
+        show-favorite: track.playable;
+        ink: root.foreground;
+        secondary: root.secondary;
+        accent: root.accent;
+        selected-fill: root.selected;
+        hover-fill: root.hover;
 
-                                HorizontalLayout {
-                                    padding-left: 14px;
-                                    padding-right: 14px;
-                                    spacing: 14px;
+        activated => {
+            root.select-track(track.path);
+        }
 
-                                    Text {
-                                        width: 24px;
-                                        text: root.has-track && root.file-path == track.path
-                                            ? "♫" : "\{i + 1}";
-                                        font-size: 12px;
-                                        color: root.secondary;
-                                        vertical-alignment: center;
-                                    }
-
-                                    Rectangle {
-                                        width: 34px;
-                                        height: 34px;
-                                        border-radius: 5px;
-                                        background: root.hover;
-
-                                        Text {
-                                            text: "♪";
-                                            font-size: 18px;
-                                            color: root.secondary;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
-                                        }
-                                    }
-
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        alignment: center;
-                                        spacing: 3px;
-
-                                        Text {
-                                            text: track.title;
-                                            font-size: 14px;
-                                            color: root.foreground;
-                                            overflow: elide;
-                                        }
-
-                                        Text {
-                                            text: track.artist == ""
-                                                ? "Unknown artist"
-                                                : track.artist;
-                                            font-size: 11px;
-                                            color: root.secondary;
-                                            overflow: elide;
-                                        }
-                                    }
-
-                                    Text {
-                                        width: 110px;
-                                        text: track.album;
-                                        font-size: 12px;
-                                        color: root.secondary;
-                                        overflow: elide;
-                                        vertical-alignment: center;
-                                    }
-
-                                    Text {
-                                        width: 40px;
-                                        text: track.duration;
-                                        font-size: 12px;
-                                        color: root.secondary;
-                                        vertical-alignment: center;
-                                        horizontal-alignment: right;
-                                    }
-
-                                    Text {
-                                        text: "▶";
-                                        color: root.secondary;
-                                        font-size: 12px;
-                                        vertical-alignment: center;
-                                    }
-                                }
-
-                                hit := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        root.open-file(track.path);
-                                    }
-                                }
-                            }
+        favorite-clicked => {
+            root.toggle-favorite(track.path);
+        }
+    }
                         }
                     }
                 }
@@ -900,113 +786,32 @@ export component MainWindow inherits Window {
                             || root.search-category == 0
                             || root.search-category == 3: ListView {
 
-                            for track[i] in root.online-tracks: Rectangle {
-                                height: 64px;
-                                border-radius: 8px;
+                            for track[i] in root.online-tracks: SongRow {
+        title: track.title;
+        artist: track.artist;
+        duration: track.duration;
+        artwork: track.artwork;
+        has-artwork: track.has_artwork;
+        playable: track.playable || root.catalog-open;
+        active: root.has-track && root.file-path == track.path;
+        playing: root.playing;
+        loading: root.connecting && root.pending-path == track.path;
+        favorite: root.online-favorite-flags[i];
+        show-favorite: track.playable;
+        ink: root.foreground;
+        secondary: root.secondary;
+        accent: root.accent;
+        selected-fill: root.selected;
+        hover-fill: root.hover;
 
-                                background: root.has-track && root.file-path == track.path
-                                    ? root.selected
-                                    : online-hit.has-hover ? root.hover : transparent;
+        activated => {
+            root.select-track(track.path);
+        }
 
-                                HorizontalLayout {
-                                    padding-left: 12px;
-                                    padding-right: 30px;
-                                    spacing: 14px;
-
-                                    Rectangle {
-                                        width: 48px;
-                                        height: 48px;
-                                        border-radius: 6px;
-                                        background: root.hover;
-
-                                        clip: true;
-
-                                        if track.has_artwork: Image {
-                                            source: track.artwork;
-                                            width: parent.width;
-                                            height: parent.height;
-                                            image-fit: cover;
-                                        }
-
-                                        if !track.has_artwork: Image {
-                                            source: @image-url("icons/music.svg");
-                                            colorize: root.secondary;
-                                            width: 20px;
-                                            height: 20px;
-                                        }
-                                    }
-
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        alignment: center;
-                                        spacing: 3px;
-
-                                        Text {
-                                            text: track.title;
-                                            color: root.foreground;
-                                            font-size: 14px;
-                                            font-weight: 500;
-                                            overflow: elide;
-                                        }
-
-                                        Text {
-                                            text: track.artist;
-                                            color: root.secondary;
-                                            font-size: 12px;
-                                            overflow: elide;
-                                        }
-                                    }
-
-                                    Text {
-                                        width: 85px;
-                                        text: track.duration;
-                                        color: root.secondary;
-                                        font-size: 12px;
-                                        vertical-alignment: center;
-                                    }
-
-                                    Rectangle {
-                                        width: 36px;
-                                        height: 44px;
-                                        background: transparent;
-
-                                        Image {
-                                            width: 17px;
-                                            height: 17px;
-                                            x: (parent.width - self.width) / 2;
-                                            y: (parent.height - self.height) / 2;
-                                            source: track.playable
-                                                ? @image-url("icons/play.svg")
-                                                : @image-url("icons/online.svg");
-                                            colorize: root.secondary;
-                                            opacity: track.playable ? 1 : 0.45;
-                                        }
-                                    }
-                                }
-
-                                online-hit := TouchArea {
-                                    width: parent.width - 92px;
-                                    enabled: !root.connecting && !root.catalog-loading;
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        root.open-file(track.path);
-                                    }
-                                }
-
-                                if root.search-category == 0
-                                    || root.search-category == 3
-                                    || root.catalog-open: IconButton {
-                                    x: parent.width - 112px;
-                                    y: (parent.height - self.height) / 2;
-                                    width: 36px;
-                                    icon: @image-url("icons/heart.svg");
-                                    ink: root.secondary;
-                                    hover-fill: root.selected;
-                                    clicked => {
-                                        root.toggle-favorite(track.path);
-                                    }
-                                }
-                            }
+        favorite-clicked => {
+            root.toggle-favorite(track.path);
+        }
+    }
                         }
                     }
                 }
@@ -1088,96 +893,32 @@ export component MainWindow inherits Window {
                     }
 
                     if root.favorite-count > 0: ListView {
-                        for track[i] in root.favorite-tracks: Rectangle {
-                            height: 64px;
-                            border-radius: 8px;
-                            background: favorite-hit.has-hover
-                                ? root.hover : transparent;
+                        for track[i] in root.favorite-tracks: SongRow {
+        title: track.title;
+        artist: track.artist;
+        duration: track.duration;
+        artwork: track.artwork;
+        has-artwork: track.has_artwork;
+        playable: track.playable || root.catalog-open;
+        active: root.has-track && root.file-path == track.path;
+        playing: root.playing;
+        loading: root.connecting && root.pending-path == track.path;
+        favorite: true;
+        show-favorite: track.playable;
+        ink: root.foreground;
+        secondary: root.secondary;
+        accent: root.accent;
+        selected-fill: root.selected;
+        hover-fill: root.hover;
 
-                            favorite-hit := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => {
-                                    root.open-file(track.path);
-                                }
-                            }
+        activated => {
+            root.select-track(track.path);
+        }
 
-                            HorizontalLayout {
-                                padding-left: 12px;
-                                padding-right: 30px;
-                                spacing: 12px;
-
-                                Rectangle {
-                                    width: 44px;
-                                    height: 44px;
-                                    border-radius: 6px;
-                                    background: root.selected;
-
-                                    if track.has_artwork: Image {
-                                        source: track.artwork;
-                                        width: parent.width;
-                                        height: parent.height;
-                                        image-fit: cover;
-                                    }
-
-                                    if !track.has_artwork: Image {
-                                        source: @image-url("icons/music.svg");
-                                        colorize: root.secondary;
-                                        width: 22px;
-                                        height: 22px;
-                                        x: (parent.width - self.width) / 2;
-                                        y: (parent.height - self.height) / 2;
-                                    }
-                                }
-
-                                VerticalLayout {
-                                    alignment: center;
-                                    horizontal-stretch: 1;
-                                    spacing: 4px;
-
-                                    Text {
-                                        text: track.title;
-                                        color: root.foreground;
-                                        font-size: 14px;
-                                        font-weight: 500;
-                                        overflow: elide;
-                                    }
-
-                                    Text {
-                                        text: track.artist;
-                                        color: root.secondary;
-                                        font-size: 12px;
-                                        overflow: elide;
-                                    }
-                                }
-
-                                Text {
-                                    width: 45px;
-                                    text: track.duration;
-                                    color: root.secondary;
-                                    vertical-alignment: center;
-                                    font-size: 12px;
-                                }
-
-                                IconButton {
-                                    icon: @image-url("icons/heart-filled.svg");
-                                    ink: root.accent;
-                                    hover-fill: root.selected;
-                                    clicked => {
-                                        root.toggle-favorite(track.path);
-                                    }
-                                }
-
-                                IconButton {
-                                    icon: @image-url("icons/play.svg");
-                                    ink: root.foreground;
-                                    enabled: track.playable;
-                                    hover-fill: root.selected;
-                                    clicked => {
-                                        root.open-file(track.path);
-                                    }
-                                }
-                            }
-                        }
+        favorite-clicked => {
+            root.toggle-favorite(track.path);
+        }
+    }
                     }
                 }
 
@@ -1286,7 +1027,9 @@ export component MainWindow inherits Window {
                         spacing: 4px;
 
                         Text {
-                            text: root.track-title;
+                            text: root.connecting
+                                ? root.pending-title
+                                : root.track-title;
                             font-size: 14px;
                             font-weight: 600;
                             color: root.foreground;
@@ -1295,8 +1038,10 @@ export component MainWindow inherits Window {
 
                         Text {
                             text: root.connecting
-                                ? "Connecting..."
-                                : root.track-artist == ""
+                                ? "Loading audio..."
+                                : root.playback-error != ""
+                                    ? root.playback-error
+                                    : root.track-artist == ""
                                     ? root.status
                                     : root.track-artist;
                             font-size: 12px;
@@ -1338,15 +1083,21 @@ export component MainWindow inherits Window {
                         width: 44px;
                         height: 44px;
                         border-radius: 22px;
-                        icon: root.playing
+                        icon: root.connecting
+                            ? @image-url("icons/stop.svg")
+                            : root.playing
                             ? @image-url("icons/pause.svg")
                             : @image-url("icons/play.svg");
                         ink: root.canvas;
                         fill: root.foreground;
                         hover-fill: root.accent;
-                        enabled: root.has-track;
+                        enabled: root.has-track || root.connecting;
                         clicked => {
-                            root.toggle-playback();
+                            if root.connecting {
+                                root.stop-playback();
+                            } else {
+                                root.toggle-playback();
+                            }
                         }
                     }
 
