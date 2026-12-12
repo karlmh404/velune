@@ -214,6 +214,149 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let online_queue = Rc::new(RefCell::new(Vec::<LibraryTrack>::new()));
 
+    let playlists = Rc::new(RefCell::new(velune::library::playlists::Playlists::load()));
+
+    refresh_playlists(&app, &playlists.borrow());
+
+    {
+        let playlists = playlists.clone();
+        let ui = app.as_weak();
+
+        app.on_create_playlist(move |name| {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+
+            let mut store = playlists.borrow_mut();
+
+            if store.create(name.as_str()) {
+                app.set_playlist_index(store.items.len() as i32 - 1);
+                app.set_playlist_name("".into());
+
+                persist_playlists(&app, &store);
+            } else {
+                app.set_playlist_status("Choose a unique playlist name".into());
+            }
+        });
+    }
+
+    {
+        let playlists = playlists.clone();
+        let ui = app.as_weak();
+
+        app.on_open_playlist(move |index| {
+            if let Some(app) = ui.upgrade() {
+                app.set_playlist_index(index);
+                refresh_playlists(&app, &playlists.borrow());
+            }
+        });
+    }
+
+    {
+        let playlists = playlists.clone();
+        let ui = app.as_weak();
+
+        app.on_add_to_playlist(move || {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+
+            if !app.get_has_track() {
+                return;
+            }
+
+            let index = app.get_playlist_index();
+
+            if index < 0 {
+                return;
+            }
+
+            let track = velune::library::favorites::Favorite {
+                path: app.get_file_path().to_string(),
+                title: app.get_track_title().to_string(),
+                artist: app.get_track_artist().to_string(),
+                album: String::new(),
+                duration: app.get_duration_label().to_string(),
+            };
+
+            let mut store = playlists.borrow_mut();
+
+            if store.add(index as usize, track) {
+                persist_playlists(&app, &store);
+            } else {
+                app.set_playlist_status("Track already saved".into());
+            }
+        });
+    }
+
+    {
+        let playlists = playlists.clone();
+        let ui = app.as_weak();
+
+        app.on_remove_playlist_track(move |index| {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+
+            let selected = app.get_playlist_index();
+
+            if selected < 0 || index < 0 {
+                return;
+            }
+
+            let mut store = playlists.borrow_mut();
+
+            if store.remove(selected as usize, index as usize) {
+                persist_playlists(&app, &store);
+            }
+        });
+    }
+
+    {
+        let queue = queue.clone();
+        let online_queue = online_queue.clone();
+        let navigation = queue_navigation.clone();
+        let ui = app.as_weak();
+
+        app.on_play_playlist(move |index| {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+
+            if index < 0 {
+                return;
+            }
+
+            let model = app.get_playlist_tracks();
+
+            let Some(selected) = model.row_data(index as usize) else {
+                return;
+            };
+
+            if !selected.playable {
+                return;
+            }
+
+            let rows = model.iter().filter(|row| row.playable).collect::<Vec<_>>();
+
+            let Some(position) = rows.iter().position(|row| row.path == selected.path) else {
+                return;
+            };
+
+            let paths = rows.iter().map(|row| row.path.as_str().into()).collect();
+
+            queue.borrow_mut().replace(paths, position);
+            *online_queue.borrow_mut() = rows;
+
+            velune::audio::prepared::invalidate();
+
+            navigation.set(true);
+            app.invoke_open_file(selected.path);
+            navigation.set(false);
+            app.invoke_refresh_queue();
+        });
+    }
+
     {
         let queue = queue.clone();
         let online_queue = online_queue.clone();
@@ -1803,4 +1946,63 @@ fn refresh_queue(app: &MainWindow, queue: &Queue, online: &[LibraryTrack]) {
 
     app.set_queue_count(rows.len() as i32);
     app.set_queue_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
+}
+
+fn persist_playlists(app: &MainWindow, store: &velune::library::playlists::Playlists) {
+    match store.save() {
+        Ok(()) => app.set_playlist_status("Saved".into()),
+        Err(error) => {
+            app.set_playlist_status(error.to_string().into());
+        }
+    }
+
+    refresh_playlists(app, store);
+}
+
+fn refresh_playlists(app: &MainWindow, store: &velune::library::playlists::Playlists) {
+    let names = store
+        .items
+        .iter()
+        .map(|playlist| slint::SharedString::from(playlist.name.as_str()))
+        .collect::<Vec<_>>();
+
+    app.set_playlist_names(slint::ModelRc::new(slint::VecModel::from(names)));
+
+    let index = app.get_playlist_index();
+
+    let selected = usize::try_from(index)
+        .ok()
+        .and_then(|index| store.items.get(index));
+
+    let mut rows = Vec::new();
+
+    if let Some(playlist) = selected {
+        app.set_playlist_title(playlist.name.as_str().into());
+
+        for item in &playlist.tracks {
+            let cover = cached_track_image(&item.path);
+            let has_artwork = cover.is_some();
+
+            let playable = if let Some(id) = item.path.strip_prefix("ytm:song:") {
+                velune::providers::resolver::valid_id(id)
+            } else {
+                item.path.starts_with("audius:") || Path::new(&item.path).is_file()
+            };
+
+            rows.push(LibraryTrack {
+                path: item.path.as_str().into(),
+                title: item.title.as_str().into(),
+                artist: item.artist.as_str().into(),
+                album: item.album.as_str().into(),
+                duration: item.duration.as_str().into(),
+                artwork: cover.unwrap_or_default(),
+                has_artwork,
+                playable,
+            });
+        }
+    } else {
+        app.set_playlist_title("Playlists".into());
+    }
+
+    app.set_playlist_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
 }

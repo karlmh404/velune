@@ -1,6 +1,7 @@
 pub mod favorites;
 pub mod history;
 pub mod metadata;
+pub mod playlists;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};

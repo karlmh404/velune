@@ -71,6 +71,20 @@ export component MainWindow inherits Window {
     callback toggle-favorite(string);
     callback select-track(string);
 
+    callback create-playlist(string);
+    callback open-playlist(int);
+    callback add-to-playlist();
+    callback remove-playlist-track(int);
+    callback play-playlist(int);
+
+    in-out property <[string]> playlist-names;
+    in-out property <[LibraryTrack]> playlist-tracks;
+    in-out property <int> playlist-index: -1;
+    in-out property <string> playlist-name: "";
+    in-out property <string> playlist-title: "Playlists";
+    in-out property <string> playlist-status: "";
+
+
     callback refresh-queue();
     callback queue-play(int);
     callback queue-remove(int);
@@ -213,6 +227,19 @@ export component MainWindow inherits Window {
                         clicked => {
                             root.refresh-queue();
                             root.page = 5;
+                        }
+                    }
+
+                    Navigation {
+                        icon: @image-url("icons/queue.svg");
+                        label: "Playlists";
+                        selected: root.page == 6;
+                        ink: root.foreground;
+                        active-fill: root.selected;
+                        hover-fill: root.hover;
+
+                        clicked => {
+                            root.page = 6;
                         }
                     }
 
@@ -1092,6 +1119,197 @@ export component MainWindow inherits Window {
 
                                         clicked => {
                                             root.queue-remove(i);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+
+                if root.page == 6: VerticalLayout {
+                    spacing: 14px;
+
+                    Text {
+                        text: "Playlists";
+                        font-size: 30px;
+                        font-weight: 700;
+                        color: root.foreground;
+                    }
+
+                    HorizontalLayout {
+                        height: 40px;
+                        spacing: 10px;
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: root.surface;
+                            border-radius: 8px;
+                            border-width: 1px;
+                            border-color: root.separator;
+
+                            TextInput {
+                                x: 12px;
+                                width: parent.width - 24px;
+                                height: parent.height;
+                                text <=> root.playlist-name;
+                                single-line: true;
+                                color: root.foreground;
+                                vertical-alignment: center;
+
+                                accepted => {
+                                    root.create-playlist(self.text);
+                                }
+                            }
+
+                            if root.playlist-name == "": Text {
+                                x: 12px;
+                                text: "New playlist name";
+                                color: root.secondary;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Action {
+                            width: 90px;
+                            label: "Create";
+                            ink: root.canvas;
+                            fill: root.foreground;
+                            hover-fill: root.accent;
+
+                            clicked => {
+                                root.create-playlist(root.playlist-name);
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 100px;
+
+                        ListView {
+                            for name[i] in root.playlist-names: Action {
+                                height: 40px;
+                                label: name;
+                                ink: root.foreground;
+                                fill: root.playlist-index == i
+                                    ? root.selected : transparent;
+                                hover-fill: root.hover;
+
+                                clicked => {
+                                    root.open-playlist(i);
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        height: 42px;
+                        spacing: 12px;
+
+                        Text {
+                            text: root.playlist-title;
+                            font-size: 22px;
+                            font-weight: 600;
+                            color: root.foreground;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        Rectangle { horizontal-stretch: 1; }
+
+                        Action {
+                            width: 150px;
+                            label: "+ Current song";
+                            enabled: root.has-track
+                                && root.playlist-index >= 0;
+                            ink: root.foreground;
+                            fill: root.hover;
+                            hover-fill: root.selected;
+
+                            clicked => {
+                                root.add-to-playlist();
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: root.playlist-status;
+                        color: root.secondary;
+                        font-size: 12px;
+                    }
+
+                    if root.playlist-tracks.length == 0: VerticalLayout {
+                        alignment: center;
+
+                        Text {
+                            text: "Create your own collection";
+                            color: root.foreground;
+                            font-size: 20px;
+                            horizontal-alignment: center;
+                        }
+
+                        Text {
+                            text: "Add the song you are listening to.";
+                            color: root.secondary;
+                            horizontal-alignment: center;
+                        }
+                    }
+
+                    if root.playlist-tracks.length > 0: ListView {
+                        for track[i] in root.playlist-tracks: Rectangle {
+                            height: 66px;
+
+                            HorizontalLayout {
+                                padding-right: 20px;
+
+                                SongRow {
+                                    horizontal-stretch: 1;
+                                    title: track.title;
+                                    artist: track.artist;
+                                    duration: track.duration;
+                                    artwork: track.artwork;
+                                    has-artwork: track.has_artwork;
+                                    playable: track.playable;
+                                    show-favorite: false;
+
+                                    active: root.has-track
+                                        && root.file-path == track.path;
+                                    playing: root.playing;
+                                    loading: root.connecting
+                                        && root.pending-path == track.path;
+
+                                    ink: root.foreground;
+                                    secondary: root.secondary;
+                                    accent: root.accent;
+                                    selected-fill: root.selected;
+                                    hover-fill: root.hover;
+
+                                    activated => {
+                                        if root.connecting
+                                            && root.pending-path == track.path {
+                                            root.cancel-pending();
+                                        } else if root.has-track
+                                            && root.file-path == track.path {
+                                            root.toggle-playback();
+                                        } else {
+                                            root.play-playlist(i);
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    width: 40px;
+
+                                    Action {
+                                        width: 38px;
+                                        y: (parent.height - self.height) / 2;
+                                        label: "×";
+                                        ink: root.secondary;
+                                        hover-fill: root.hover;
+
+                                        clicked => {
+                                            root.remove-playlist-track(i);
                                         }
                                     }
                                 }
